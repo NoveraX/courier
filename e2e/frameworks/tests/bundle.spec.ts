@@ -10,7 +10,8 @@
  * the budget's rule leaves.
  * Only Courier's code counts, read through the build's source maps: React
  * and React Query are the application's own, as `check:browser` leaves
- * them out.
+ * them out. A page past both of its budgets fails on each, with the bytes it
+ * measured against each.
  */
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -65,8 +66,10 @@ for (const scenario of SCENARIOS) {
       description: `${bundle} of next@${release}: ${(bytes / KIB).toFixed(1)} KiB, ${(gzipped / KIB).toFixed(1)} KiB gzipped at start (budget ${budget}, ${budgetGzipped})`,
     });
 
-    expect(bytes, "minified").toBeLessThanOrEqual(budget * KIB);
-    expect(gzipped, "gzipped").toBeLessThanOrEqual(budgetGzipped * KIB);
+    /* Each held on its own, so a page past both budgets says what it measured against each: a
+       budget goes up by the rule from what the run measured, minified and gzipped apart. */
+    expect.soft(bytes, "minified").toBeLessThanOrEqual(budget * KIB);
+    expect.soft(gzipped, "gzipped").toBeLessThanOrEqual(budgetGzipped * KIB);
   });
 }
 

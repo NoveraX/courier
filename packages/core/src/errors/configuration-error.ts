@@ -342,10 +342,21 @@ export type ConfigurationErrorCode =
    * A call kept within its request's origin, with `withinOrigin`, went where
    * React Native's networking follows every redirect itself: refused before
    * it is sent with React Native's own `fetch`, or with a form naming a file
-   * on the device, which only its XMLHttpRequest sends, and once a `fetch` of
-   * the app's own brought its answer from another origin.
+   * on the device by its `uri` alone, which only its XMLHttpRequest sends,
+   * and once a `fetch` of the app's own brought its answer from another
+   * origin.
    */
   | "WITHIN_ORIGIN_UNAVAILABLE"
+  /**
+   * A React Native form was to go a way that would not send it whole, and
+   * was refused before it was sent: React Native's own `fetch` drops a
+   * `Blob` from a form, and an expo-file-system `File` it is handed as it
+   * is, and `expo/fetch` refuses a file named by its `uri` alone — React
+   * Native's `{ uri, name, type }` — which only React Native's
+   * XMLHttpRequest sends, and which neither a call that reads its answer as
+   * it comes nor a form holding a `Blob` as well goes through.
+   */
+  | "FORM_PART_UNSUPPORTED"
   /**
    * A retry policy cannot work as written: an option it does not have, a
    * limit past what it takes, a wait that is not a number of milliseconds,

@@ -19,8 +19,12 @@
  * the network, which follows redirects as OkHttp does, the blob store,
  * OkHttp's and SocketRocket's sockets — Node and the `ws` package do here.
  */
+import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { request } from "node:http";
 import { createRequire } from "node:module";
+import { basename, extname } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { vi } from "vitest";
 import { WebSocket as WsClient } from "ws";
 
@@ -316,13 +320,16 @@ class NativeXMLHttpRequest extends EventTarget {
 
   async #send(body: unknown): Promise<void> {
     try {
-      const sent = sendable(body);
+      const { bytes: sent, type, failure } = xhrBody(body);
+      const headers = type === undefined ? this.#headers : withType(this.#headers, type);
       const answer = await sendNatively(this.#url, {
         method: this.#method,
-        headers: this.#headers,
+        headers,
         body: sent,
         signal: this.#cancel.signal,
       });
+      /* What the native side found wrong with a part it left out reaches the request first. */
+      if (failure !== undefined) throw new Error(failure);
       this.upload.dispatchEvent(new XhrEvent("progress", sent.byteLength, sent.byteLength));
       this.status = answer.status;
       this.statusText = answer.statusText;
@@ -372,6 +379,71 @@ function sendable(body: unknown): Uint8Array {
   throw new TypeError(
     `React Native's XMLHttpRequest cannot send ${Object.prototype.toString.call(body)}`,
   );
+}
+
+/** A body as the native side sends it: its bytes, the type it takes, and what it found wrong with a part it left out. */
+interface SentBody {
+  readonly bytes: Uint8Array;
+  readonly type?: string | undefined;
+  readonly failure?: string | undefined;
+}
+
+/* What React Native's XMLHttpRequest sends of a body: a form as its native side builds one of
+   `getParts()`, anything else as `sendable` says. */
+function xhrBody(body: unknown): SentBody {
+  return body instanceof ExpoFormData ? nativeForm(body.getParts()) : { bytes: sendable(body) };
+}
+
+/* A form as Android's networking builds it, the stricter of React Native's two: iOS sends a part
+   it cannot read empty, and fails nothing. Each part goes as its text, or as the file the `uri`
+   it holds names, read from the device under the content type its headers name, which a file
+   needs; a part with neither is left out of the request, which still goes and fails. */
+function nativeForm(parts: readonly NativePart[]): SentBody {
+  const boundary = crypto.randomUUID();
+  const chunks: Uint8Array[] = [];
+  let failure: string | undefined;
+  for (const part of parts) {
+    let content: Uint8Array;
+    if (typeof part.string === "string") content = encoded(part.string);
+    else if (typeof part.uri === "string") {
+      if (!part.headers["content-type"]) {
+        throw new TypeError("Binary FormData part needs a content-type header.");
+      }
+      content = deviceFileBytes(part.uri);
+    } else {
+      failure = "Unrecognized FormData part.";
+      continue;
+    }
+    const headers = Object.entries(part.headers).map(([key, value]) => `${key}: ${value}\r\n`);
+    chunks.push(encoded(`--${boundary}\r\n${headers.join("")}\r\n`), content, encoded("\r\n"));
+  }
+  chunks.push(encoded(`--${boundary}--\r\n`));
+  return { bytes: joined(chunks), type: `multipart/form-data; boundary=${boundary}`, failure };
+}
+
+/* A file the native side reads where a form part names it. */
+function deviceFileBytes(uri: string): Uint8Array {
+  try {
+    return new Uint8Array(readFileSync(fileURLToPath(uri)));
+  } catch {
+    throw new TypeError(`Could not retrieve file for uri ${uri}`);
+  }
+}
+
+/* A request's headers with the content type its body takes, unless the request names one. */
+function withType(headers: Array<[string, string]>, type: string): Array<[string, string]> {
+  return headers.some(([key]) => key.toLowerCase() === "content-type")
+    ? headers
+    : [...headers, ["content-type", type]];
+}
+
+function encoded(text: string): Uint8Array {
+  return new TextEncoder().encode(text);
+}
+
+/* A file's name as React Native and expo/fetch write it into a part's headers. */
+function encodeFilename(filename: string): string {
+  return encodeURIComponent(filename.replace(/\//g, "_"));
 }
 
 function headerOf(answer: Pick<NativeAnswer, "headers">, name: string): string | undefined {
@@ -530,13 +602,15 @@ class ExpoFetchResponse {
 }
 
 /**
- * expo/fetch: it reads a stream it is to send whole, follows a redirect only
- * as `redirect` says — told `"manual"`, it hands the redirect over as it came
- * — and fails a cancelled request with a FetchError.
+ * expo/fetch: it reads a stream it is to send whole, and a form's parts as
+ * it builds the form, follows a redirect only as `redirect` says — told
+ * `"manual"`, it hands the redirect over as it came — and fails a cancelled
+ * request with a FetchError.
  */
 async function expoFetch(input: string | URL, init: RequestInit = {}): Promise<ExpoFetchResponse> {
   const { signal } = init;
-  const body = await expoBody(init.body);
+  const { bytes: body, type } = await expoBody(init.body);
+  const headers = [...new Headers(init.headers)] as Array<[string, string]>;
   if (signal?.aborted) throw new FetchError("The operation was aborted.", { cause: signal.reason });
   const cancel = new AbortController();
   let response: ExpoFetchResponse | undefined;
@@ -549,7 +623,7 @@ async function expoFetch(input: string | URL, init: RequestInit = {}): Promise<E
       String(input),
       {
         method: init.method ?? "GET",
-        headers: [...new Headers(init.headers)] as Array<[string, string]>,
+        headers: type === undefined ? headers : withType(headers, type),
         body,
         signal: cancel.signal,
       },
@@ -562,13 +636,41 @@ async function expoFetch(input: string | URL, init: RequestInit = {}): Promise<E
   }
 }
 
-async function expoBody(body: unknown): Promise<Uint8Array> {
+async function expoBody(body: unknown): Promise<SentBody> {
   if (body instanceof native.ReadableStream) {
     const chunks: Uint8Array[] = [];
     for await (const chunk of body as ReadableStream<Uint8Array>) chunks.push(chunk);
-    return joined(chunks);
+    return { bytes: joined(chunks) };
   }
-  return sendable(body instanceof URLSearchParams ? body.toString() : body);
+  if (body instanceof ExpoFormData) return expoForm(body);
+  return { bytes: sendable(body instanceof URLSearchParams ? body.toString() : body) };
+}
+
+/* A form as expo/fetch builds one, of its entries, modelled on
+   `expo/src/winter/fetch/convertFormData.ts`: each part goes as its text, a Blob's bytes, or
+   what an object's `bytes()` hands over — an expo-file-system File's; anything else, a file
+   named by its `uri` alone among them, it refuses before anything is sent. A part's content
+   type is the one it names, and none where that is empty. */
+async function expoForm(form: ExpoFormData): Promise<SentBody> {
+  const boundary = `----ExpoFetchFormBoundary${crypto.randomUUID().replaceAll("-", "")}`;
+  const chunks: Uint8Array[] = [];
+  for (const [name, entry] of form.entries()) {
+    let headers = `content-disposition: form-data; name="${name}"`;
+    if (typeof entry === "object" && entry !== null) {
+      const { name: filename, type } = entry as { name?: unknown; type?: unknown };
+      if (typeof filename === "string") headers += `; filename="${encodeFilename(filename)}"`;
+      if (typeof type === "string" && type !== "") headers += `\r\ncontent-type: ${type}`;
+    }
+    let content: Uint8Array;
+    if (typeof entry === "string") content = encoded(entry);
+    else if (entry instanceof NativeBlob) content = bytesOf(entry);
+    else if (typeof entry === "object" && entry !== null && "bytes" in entry) {
+      content = await (entry as { bytes(): Promise<Uint8Array> }).bytes();
+    } else throw new Error("Unsupported FormDataPart implementation");
+    chunks.push(encoded(`--${boundary}\r\n${headers}\r\n\r\n`), content, encoded("\r\n"));
+  }
+  chunks.push(encoded(`--${boundary}--\r\n`));
+  return { bytes: joined(chunks), type: `multipart/form-data; boundary=${boundary}` };
 }
 
 /** React Native's MessageEvent, as its WebSocket dispatches one. */
@@ -1041,14 +1143,91 @@ export class ReasonlessAbortController extends AbortController {
   }
 }
 
-/** FormData as Expo patches it: it lists its entries, a device file among them as appended. */
+/** A form part as React Native's `getParts()` makes one: the part's own properties, its headers and its field's name. */
+export interface NativePart {
+  readonly [property: string]: unknown;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly fieldName: string;
+}
+
+/**
+ * React Native's FormData as Expo patches it, modelled on
+ * `Libraries/Network/FormData.js` and `expo/src/winter/FormData.ts`:
+ * `append` names a Blob as it is told, or "blob", keeps any other object as
+ * it is and anything else as its text; `entries()` lists each part as it was
+ * appended; and `getParts()`, which React Native's XMLHttpRequest sends, makes
+ * each object part of its own enumerable properties alone, reading its
+ * `name` and `type` wherever it finds them.
+ */
 export class ExpoFormData {
-  readonly parts: Array<[string, unknown]> = [];
-  append(name: string, value: unknown): void {
-    this.parts.push([name, value]);
+  readonly _parts: Array<[string, unknown]> = [];
+
+  append(name: string, value: unknown, filename?: string): void {
+    if (typeof Blob !== "undefined" && value instanceof Blob) {
+      const own = Object.getOwnPropertyDescriptor(value, "name");
+      if (own?.writable)
+        Reflect.set(value, "name", filename ?? Reflect.get(value, "name") ?? "blob");
+      else if (!own && Object.isExtensible(value)) Reflect.set(value, "name", filename ?? "blob");
+    }
+    this._parts.push([String(name), typeof value === "object" ? value : String(value)]);
   }
+
   entries(): IterableIterator<[string, unknown]> {
-    return this.parts[Symbol.iterator]();
+    return this._parts[Symbol.iterator]();
+  }
+
+  getParts(): NativePart[] {
+    return this._parts.map(([name, value]) => {
+      const headers: Record<string, string> = {
+        "content-disposition": `form-data; name="${name}"`,
+      };
+      if (typeof value === "object" && value !== null && !Array.isArray(value)) {
+        const { name: filename, type } = value as { name?: unknown; type?: unknown };
+        if (typeof filename === "string") {
+          headers["content-disposition"] += `; filename="${encodeFilename(filename)}"`;
+        }
+        if (typeof type === "string") headers["content-type"] = type;
+        return { ...value, headers, fieldName: name };
+      }
+      return { string: String(value), headers, fieldName: name };
+    });
+  }
+}
+
+/* The types the model's File knows by a file's extension; any other it leaves empty. */
+const FILE_TYPES: Readonly<Record<string, string>> = {
+  ".jpg": "image/jpeg",
+  ".txt": "text/plain",
+};
+
+/**
+ * expo-file-system's `File`, as a form part has it, modelled on its SDK 58
+ * declaration: a native object, no `Blob`, with no property of its own —
+ * its `uri`, `name` and `type` are getters of its class's — whose bytes
+ * `bytes()` reads. Its `type` is the one the file's extension names, or
+ * empty where it names none.
+ */
+export class ExpoFile {
+  readonly #path: string;
+
+  constructor(path: string) {
+    this.#path = path;
+  }
+
+  get uri(): string {
+    return pathToFileURL(this.#path).href;
+  }
+
+  get name(): string {
+    return basename(this.#path);
+  }
+
+  get type(): string {
+    return FILE_TYPES[extname(this.#path)] ?? "";
+  }
+
+  async bytes(): Promise<Uint8Array> {
+    return new Uint8Array(await readFile(this.#path));
   }
 }
 

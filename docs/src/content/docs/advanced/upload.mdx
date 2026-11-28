@@ -1,4 +1,4 @@
-export const metadata = { title: "File Upload", description: "Upload files with FormData and real-time progress tracking via XHR.", mode: "both", updated: "2026-11-28" }
+export const metadata = { title: "File Upload", description: "Upload files with FormData and real-time progress tracking via XHR.", mode: "both", updated: "2026-11-29" }
 
 ## Overview
 
@@ -338,7 +338,7 @@ await caller.users
 Unlike `ReadableStream` with `duplex: "half"`, the XHR approach works on both HTTP/1.1 and HTTP/2 with full browser support.
 </Callout>
 
-A call that reads its answer as it comes, with `stream: true`, goes with `fetch` all the same: `XMLHttpRequest` hands an answer over only once all of it has arrived, and the stream is what the call asked for. In a browser and in a React Native app its upload then reports no progress; on a server it is counted as it is streamed, as any upload is there.
+A call that reads its answer as it comes, with `stream: true`, goes with `fetch` all the same: `XMLHttpRequest` hands an answer over only once all of it has arrived, and the stream is what the call asked for. In a browser and in a React Native app its upload then reports no progress; on a server it is counted as it is streamed, as any upload is there. In a React Native app a form holding a `Blob` goes with `fetch` too, uncounted, as React Native's XMLHttpRequest drops a `Blob` from a form — see [Uploads from the device](/docs/frameworks/react-native#uploads-from-the-device).
 
 ## Limitations
 
@@ -366,7 +366,7 @@ await caller.files
 
 A `ReadableStream` body is read into memory before it is sent through `XMLHttpRequest`, which cannot send a stream — in a browser, and in a React Native app as `expo/fetch` reads one — and its progress then covers the bytes that were read. In a React Native app a stream is read whole without `onUploadProgress` too, as no `fetch` there sends one as it reads it. A call cancelled, or out of time, while its stream is read stops reading it and cancels it with the reason, and sends nothing. Without `onUploadProgress` it is streamed as it is, with `duplex: "half"` — which browsers allow only over HTTP/2 or later.
 
-The code that reports an upload's progress loads with the first upload that asks for it, and where it does not load — a deployment took its chunk away, say — the upload is sent without progress and Courier warns once; only a React Native form holding a file on the device, which nothing else can send, fails instead, with `MODULE_NOT_LOADED`, and no retry sends it again.
+The code that reports an upload's progress loads with the first upload that asks for it, and where it does not load — a deployment took its chunk away, say — the upload is sent without progress and Courier warns once; only a React Native form the app's `fetch` would not send whole fails instead, with `MODULE_NOT_LOADED`, and no retry sends it again: one naming a file on the device by its `uri` alone under `expo/fetch`, an expo-file-system `File` under React Native's own `fetch`.
 
 <Callout variant="warning" title="Development warnings">
 In development mode, Courier logs a console warning for each ignored option so you can identify unintended usage early. In production, ignored options are silently skipped.

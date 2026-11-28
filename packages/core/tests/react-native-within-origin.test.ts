@@ -120,7 +120,7 @@ describe("a call kept within its origin, in an app whose fetch is expo/fetch", (
     expect(elsewhere.received).toEqual([]);
   });
 
-  it("refuses a form naming a file on the device, which XMLHttpRequest alone sends, before it is sent", async () => {
+  it("refuses a form naming a file on the device by its uri alone, which XMLHttpRequest alone sends, before it is sent", async () => {
     elsewhere = await anotherHost();
     api = await redirectingTo(`${elsewhere.url}/taken`, 307);
     asReactNative("expo");

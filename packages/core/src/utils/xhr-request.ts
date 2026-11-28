@@ -6,6 +6,7 @@ import { type CallProgress, heard } from "./call-progress";
 import { cancellation } from "./cancellation";
 import { isReadableStream } from "./is-readable-stream";
 import { isRecord } from "./is-record";
+import { networkForm } from "./network-form";
 import { ONCE } from "./own-options";
 import { platformError } from "./platform-error";
 import { declaredLength } from "./progress";
@@ -30,8 +31,9 @@ export interface XhrRequestInit {
  * fetch cannot — and its answer coming in where the platform's `Response`
  * cannot be made of a stream to count it, as in React Native; and, in React
  * Native, for a form naming a file on the device, which XMLHttpRequest reads
- * from where it is. A callback that throws ends the request, which fails
- * with what it threw, kept on the call's progress.
+ * from where it is, handed each such file by the `uri` its part holds as its
+ * own. A callback that throws ends the request, which fails with what it
+ * threw, kept on the call's progress.
  *
  * @param url - Where to send it
  * @param init - The request, as it would be given to fetch
@@ -54,7 +56,7 @@ export async function xhrRequest(
      sent and reported. */
   const body = isReadableStream(init.body)
     ? await wholeBody(init.body, init.signal)
-    : (init.body ?? null);
+    : networkForm(init.body ?? null);
   return send(url, init, body, progress);
 }
 

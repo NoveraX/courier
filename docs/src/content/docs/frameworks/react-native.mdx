@@ -1,4 +1,4 @@
-export const metadata = { title: "React Native & Expo", description: "Courier in a React Native app: an absolute address, React Query hooks, streams through expo/fetch, channels, uploads from the device and cancellation, on Hermes.", mode: "direct", updated: "2026-11-28" }
+export const metadata = { title: "React Native & Expo", description: "Courier in a React Native app: an absolute address, React Query hooks, streams through expo/fetch, channels, uploads from the device and cancellation, on Hermes.", mode: "direct", updated: "2026-11-29" }
 
 A React Native app calls its API as a page does in direct mode: the typed client, the React Query hooks, server-sent events, WebSocket channels, uploads with their progress, and cancellation. Each is checked on Hermes, in an Expo SDK 58 app, by the example in [`examples/expo`](https://github.com/NoveraX/courier/tree/master/examples/expo).
 
@@ -145,7 +145,7 @@ export function listUsers() {
 }
 ```
 
-Such a call takes `expo/fetch` and never goes through XMLHttpRequest, so its upload reports no progress, nor its download unless it is read as it comes, with `stream: true`. With React Native's own `fetch`, or with a form naming a file on the device, which only XMLHttpRequest sends, it is refused before it is sent, with a `ConfigurationError` `WITHIN_ORIGIN_UNAVAILABLE`. Through a `fetch` of the app's own that sends with React Native's, it is refused once that `fetch` hands over an answer from another origin: the redirect was followed before the answer came, so the call's credentials may have gone there.
+Such a call takes `expo/fetch` and never goes through XMLHttpRequest, so its upload reports no progress, nor its download unless it is read as it comes, with `stream: true`. With React Native's own `fetch`, or with a form naming a file on the device by its `uri` alone — React Native's `{ uri, name, type }` — which only XMLHttpRequest sends, it is refused before it is sent, with a `ConfigurationError` `WITHIN_ORIGIN_UNAVAILABLE`; an expo-file-system `File` goes with `expo/fetch`, which reads it whole into JavaScript's memory first. Through a `fetch` of the app's own that sends with React Native's, it is refused once that `fetch` hands over an answer from another origin: the redirect was followed before the answer came, so the call's credentials may have gone there.
 
 ## Streams and channels
 
@@ -173,24 +173,38 @@ A call that reads its answer as it comes, with `stream: true`, takes such a `fet
 
 ## Uploads from the device
 
-React Native's `FormData` takes a file on the device by its address, name and type. Courier sends a form holding one through XMLHttpRequest, which reads the file from where it is — `expo/fetch` refuses such a form — and reports the upload's progress when you ask for it:
+A form names a file on the device by where it is: as an expo-file-system `File`, which an Expo app's `FormData` takes as it is, or as React Native's `{ uri, name, type }`. Courier sends such a form through XMLHttpRequest, which reads each file from where it is, natively, rather than into JavaScript's memory first, and reports the upload's progress when you ask for it:
 
 ```ts title="src/upload.ts"
+import type { File } from "expo-file-system"
 import { client } from "./client"
 
-export async function upload(uri: string, onProgress: (share: number) => void) {
+export async function upload(photo: File, onProgress: (share: number) => void) {
   const form = new FormData()
-  /* The DOM's FormData type has no file given by its address. */
-  form.append("photo", { uri, name: "photo.jpg", type: "image/jpeg" } as unknown as Blob)
+  form.append("photo", photo)
   return client.files.with({ onUploadProgress: (p) => onProgress(p.percent) }).upload(form)
 }
 ```
 
-Its answer is read as React Native's own `fetch` reads one, from the Blob XMLHttpRequest hands over: the text as UTF-8, and with `responseType: "blob"` that Blob itself. A form whose files the app holds as bytes — a `Blob` — goes with the app's `fetch`. A stream an upload sends is read whole first, as `expo/fetch` reads one: neither React Native's `fetch` nor XMLHttpRequest can send a stream. A call cancelled, or out of time, while its stream is read stops reading it.
+Through XMLHttpRequest a `File` goes under its name and its type, and one whose type the device does not know under `application/octet-stream`, as a browser sends a file of no type: Android sends no file without one. A file you know by its address goes as React Native's object, which the DOM's `FormData` type does not know:
 
-An API that sends its calls with a `fetch` of its own sends these through it too, and no upload through it reports its progress. That `fetch` must then read a file on the device itself: React Native's own `fetch` does, `expo/fetch` does not. A token goes with the API's `headers` or `authMiddleware`, which XMLHttpRequest sends as well.
+```ts title="src/upload-address.ts"
+export function photoForm(uri: string) {
+  const form = new FormData()
+  form.append("photo", { uri, name: "photo.jpg", type: "image/jpeg" } as unknown as Blob)
+  return form
+}
+```
 
-A call that reads its answer as it comes, with `stream: true`, goes with the app's `fetch` instead, since XMLHttpRequest hands an answer over only once all of it has arrived. Its upload then reports no progress, and under `expo/fetch` its form holds its files as bytes, a `Blob`: that `fetch` refuses one naming a file on the device.
+Its answer is read as React Native's own `fetch` reads one, from the Blob XMLHttpRequest hands over: the text as UTF-8, and with `responseType: "blob"` that Blob itself. A stream an upload sends is read whole first, as `expo/fetch` reads one: neither React Native's `fetch` nor XMLHttpRequest can send a stream. A call cancelled, or out of time, while its stream is read stops reading it.
+
+React Native's XMLHttpRequest drops a `Blob` from a form — Android leaves it out of the request, iOS sends it empty — so a form holding one, bytes the app holds, goes with the app's `fetch`: `expo/fetch` reads it, and a `File` beside it, and the upload reports no progress. React Native's own `fetch`, which an Expo app keeps when `EXPO_PUBLIC_USE_RN_FETCH` is set, sends through that XMLHttpRequest, so there such a form is refused before it is sent, with a `ConfigurationError` `FORM_PART_UNSUPPORTED`: send each file as a `File` or as `{ uri, name, type }`. Under `expo/fetch` so is a form naming a file by its `uri` alone beside a `Blob`: XMLHttpRequest would drop the `Blob`, and `expo/fetch` refuses the file.
+
+A call that reads its answer as it comes, with `stream: true`, goes with the app's `fetch` instead, since XMLHttpRequest hands an answer over only once all of it has arrived. Its upload then reports no progress, and `expo/fetch` reads a `File` whole into JavaScript's memory before sending it. A form naming a file by its `uri` alone `expo/fetch` refuses, and Courier refuses such a call before it is sent, with `FORM_PART_UNSUPPORTED`.
+
+An API that sends its calls with a `fetch` of its own sends these through it too, the form as it was given, and no upload through it reports its progress. That `fetch` must then read a file on the device itself: React Native's own `fetch` reads `{ uri, name, type }` and drops a `File` and a `Blob`; `expo/fetch` reads a `File` and a `Blob` and refuses `{ uri, name, type }`. A token goes with the API's `headers` or `authMiddleware`, which XMLHttpRequest sends as well.
+
+In an app without Expo, `FormData` is React Native's own, which lists none of its parts, and Courier sends it as it is: through XMLHttpRequest when the call reports its upload, and otherwise with the app's `fetch`. There each file goes as `{ uri, name, type }`, which React Native's networking reads.
 
 ## Download progress
 

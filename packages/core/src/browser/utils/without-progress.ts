@@ -1,3 +1,4 @@
+import type { PlatformFetch } from "../../http-client/source-transport";
 import { createLogger } from "../../logger";
 
 const log = createLogger("Caller");
@@ -12,13 +13,14 @@ let told = false;
  *
  * @param cause - Why the progress reporting did not load
  * @param _body - The request's body, when what did not load was its sending
+ * @param _send - The fetch the request goes with in its place
  * @returns Nothing, which a download takes as no counter, and is read uncounted
  * @example
  * ```ts
- * withoutProgress(cause, body);
+ * withoutProgress(cause, body, fetch);
  * ```
  */
-export function withoutProgress(cause: unknown, _body?: unknown): undefined {
+export function withoutProgress(cause: unknown, _body?: unknown, _send?: PlatformFetch): undefined {
   if (told) return;
   told = true;
   log.warn("progress reporting did not load", cause);

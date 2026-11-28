@@ -6,7 +6,7 @@ import { anySignal } from "./any-signal";
 import { attemptExpiry } from "./attempt-expiry";
 import type { CallProgress } from "./call-progress";
 import type { CoreFetchInit } from "./core-fetch-init";
-import { holdsDeviceFiles } from "./device-files";
+import { assertSentWhole, deviceFiles } from "./device-files";
 import { fetchWithinOrigin } from "./fetch-within-origin";
 import { flightKey, isRead } from "./flight-key";
 import { sendableHeaders } from "./header-value";
@@ -106,20 +106,27 @@ export async function coreFetch(
     /* Fetch refuses a streamed body unless the request says so. React Native has no streams. */
     ...(isReadableStream(requestBody) && { duplex: "half" }),
   };
+  /* What a React Native form holds, which decides the ways it can go whole. */
+  const files = deviceFiles(requestBody);
   /* XMLHttpRequest reports an upload's progress, which fetch cannot; reads a file a React
-     Native form names by where it is, which expo/fetch refuses; and reports a download where no
-     Response of the platform's can be made of the body to count it, as in React Native. It
-     stands in for the platform's fetch alone, as a source's own sends every call, and never
-     for a call that reads its answer as it comes, which it would hand over only whole, nor for
-     one kept within its origin, whose every redirect it would follow. */
+     Native form names by where it is from there, which expo/fetch refuses, or reads whole into
+     JavaScript's memory first; and reports a download where no Response of the platform's can be
+     made of the body to count it, as in React Native. It stands in for the platform's fetch
+     alone, as a source's own sends every call, and never for a call that reads its answer as
+     it comes, which it would hand over only whole, nor for one kept within its origin, whose
+     every redirect it would follow, nor for a React Native form holding a Blob, which React
+     Native's drops from a form. */
   const throughXhr =
     transport === undefined &&
     send === fetch &&
     streamed !== true &&
     !within &&
+    files?.inMemory !== true &&
     Object.hasOwn(globalThis, "XMLHttpRequest") &&
-    ((requestBody != null && (onUploadProgress !== undefined || holdsDeviceFiles(requestBody))) ||
+    ((requestBody != null && (onUploadProgress !== undefined || files?.onDevice === true)) ||
       (onDownloadProgress !== undefined && !responseTakesStreams()));
+  /* A React Native form any other way sends goes whole, or is refused before it is sent. */
+  if (files && !throughXhr && transport === undefined) assertSentWhole(files, send);
   /* Any other download is counted as it is read, by code loaded alongside the request with the
      first call that reports one. */
   const counting =
@@ -134,7 +141,7 @@ export async function coreFetch(
     return import("./xhr-request").then(
       ({ xhrRequest }) => xhrRequest(fullUrl, sent, progress),
       (cause: unknown) => {
-        withoutProgress(cause, requestBody);
+        withoutProgress(cause, requestBody, send);
         return sendPlainly(sent);
       },
     );

@@ -6,11 +6,11 @@ import { client } from "../client";
 import { Card, type CardState } from "./card";
 import { messageOf } from "./state-of";
 
-/* A file on the device: React Native's FormData takes one by its address, name and type. */
-function deviceFile(): { uri: string; name: string; type: string } {
+/* A file on the device, which an Expo app's FormData takes as it is. */
+function deviceFile(): File {
   const file = new File(Paths.cache, "note.txt");
   file.write(`Written on the device at ${new Date().toISOString()}\n`.repeat(200));
-  return { uri: file.uri, name: "note.txt", type: "text/plain" };
+  return file;
 }
 
 /** A file from the device sent as a form, its progress reported as it goes. */
@@ -19,7 +19,7 @@ export function UploadDemo(): ReactNode {
   const [detail, setDetail] = useState("Not sent yet");
   const upload = async () => {
     const form = new FormData();
-    form.append("file", deviceFile() as unknown as Blob);
+    form.append("file", deviceFile());
     setState("waiting");
     try {
       const stored = await client.files

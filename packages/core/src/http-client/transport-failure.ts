@@ -5,7 +5,7 @@ import { TimeoutError } from "../errors/timeout-error";
 import type { FailureCause } from "../studio/failure-cause";
 import { isCancellation } from "../utils/abort";
 import { cancellation } from "../utils/cancellation";
-import { isError, isErrorNamed } from "../utils/is-error";
+import { isAggregateError, isError } from "../utils/is-error";
 
 const TIMEOUT_ERROR = "TimeoutError";
 
@@ -130,9 +130,8 @@ function codeOf(error: Error): string | undefined {
    whose own message is empty; its errors say which addresses refused. */
 function describe(cause: Error, code: string | undefined): string {
   if (cause.message) return cause.message;
-  const gathered: unknown = isErrorNamed(cause, "AggregateError") ? cause.errors : [];
-  if (Array.isArray(gathered) && gathered.length > 0) {
-    return gathered.map((e: unknown) => (isError(e) ? e.message : String(e))).join("; ");
+  if (isAggregateError(cause) && cause.errors.length > 0) {
+    return cause.errors.map((e: unknown) => (isError(e) ? e.message : String(e))).join("; ");
   }
   return code ?? "Request failed";
 }

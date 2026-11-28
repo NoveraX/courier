@@ -130,7 +130,7 @@ export { sendableValue } from "../utils/header-value";
 export { sendsVariablesInQuery } from "../utils/helpers";
 export { isReadingMethod, normalizeHttpMethod, toInternalMethod } from "../utils/http-method";
 export { isCredentialHeader } from "../utils/is-credential-header";
-export { isError, isErrorNamed } from "../utils/is-error";
+export { isError } from "../utils/is-error";
 export { isPlainRecord } from "../utils/is-plain-record";
 export { isReadableStream } from "../utils/is-readable-stream";
 export { isLoopbackHostname } from "../utils/loopback-host";

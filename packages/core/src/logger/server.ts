@@ -17,7 +17,7 @@
 
 import { styleFor } from "../terminal/style-for";
 import { inBrowserPage } from "../utils/browser-page";
-import { isError, isErrorNamed } from "../utils/is-error";
+import { isAggregateError, isError } from "../utils/is-error";
 import { redact } from "../utils/redact/redact";
 import { UNREADABLE } from "../utils/redact/unreadable";
 import { browserLogger } from "./browser";
@@ -63,7 +63,7 @@ function hiddenRootCause(cause: unknown): Error | undefined {
   if (!isError(current)) return undefined;
   /* Past the inspected depth an error with a `cause` of its own collapses
      too, so a root deeper than one level past it is always hidden. */
-  if (isErrorNamed(current, "AggregateError")) {
+  if (isAggregateError(current)) {
     const errorsHidden = depth >= INSPECTED_DEPTH;
     const membersHidden = depth === INSPECTED_DEPTH - 1 && current.errors.some(collapses);
     return errorsHidden || membersHidden ? current : undefined;

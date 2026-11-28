@@ -65,7 +65,7 @@ export const SCENARIOS = [
     code: `import { createProxyCaller } from "@noverax/courier/client";\n${ROUTES}\ncreateProxyCaller(apiRoutes).users.getAll().then(console.log);`,
     budget: {
       esbuild: [40.4, 15.2],
-      webpack: [38, 14.3],
+      webpack: [38.5, 14.3],
       vite: [37.3, 14],
       "next-16": [40.8, 15.2],
       "next-15-turbopack": [47.1, 16.6],

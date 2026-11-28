@@ -33,6 +33,15 @@ describe("serializeError", () => {
     expect(record).toMatchObject({ errors: [{ message: "a" }, "b"] });
   });
 
+  it("writes an error named AggregateError that holds no list of errors as any other", () => {
+    const named = Object.assign(new Error("both refused"), { name: "AggregateError" });
+
+    const record = serializeError(named);
+
+    expect(record).toMatchObject({ name: "AggregateError", message: "both refused" });
+    expect(record).not.toHaveProperty("errors");
+  });
+
   it("ends a cause chain that loops where it repeats", () => {
     const first = new Error("first");
     const second = new Error("second", { cause: first });

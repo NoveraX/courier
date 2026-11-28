@@ -145,6 +145,16 @@ describe("the cause", () => {
     expect(firstCall("warn")).toContain(refused);
   });
 
+  it("prints an error named AggregateError that holds no list of errors as any other", () => {
+    const named = Object.assign(new Error("both refused"), { name: "AggregateError" });
+    const fetchFailed = new TypeError("fetch failed", { cause: named });
+
+    createLogger("Proxy").warn("Upstream request failed", fetchFailed);
+
+    expect(firstCall("warn")).toHaveLength(3);
+    expect(firstCall("warn")).toContain(fetchFailed);
+  });
+
   it("adds nothing when the console shows the whole chain", () => {
     const top = new Error("upstream", {
       cause: new TypeError("fetch failed", { cause: new Error("refused") }),

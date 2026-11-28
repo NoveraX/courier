@@ -1,4 +1,4 @@
-import { isError, isErrorNamed } from "../utils/is-error";
+import { isAggregateError, isError } from "../utils/is-error";
 
 /* A code is an identifier — `ECONNREFUSED`, `UND_ERR_CONNECT_TIMEOUT`; anything else in its place is none. */
 const IDENTIFIER = /^[A-Za-z][\w.-]{0,63}$/;
@@ -67,7 +67,7 @@ export const CERTIFICATE_VERDICTS: ReadonlySet<string> = new Set([
  * ```
  */
 export function isNetworkFailure(error: Error): boolean {
-  if (isErrorNamed(error, "AggregateError")) return networkMembers(error).length > 0;
+  if (isAggregateError(error)) return networkMembers(error).length > 0;
   const code: unknown = Reflect.get(error, "code");
   if (typeof code !== "string" || !IDENTIFIER.test(code)) return false;
   if (UNDICI.test(code) || NODE.test(code) || CERTIFICATE_VERDICTS.has(code)) return true;
@@ -82,12 +82,9 @@ export function isNetworkFailure(error: Error): boolean {
 
 /* The network's failures among those Node gathered from each address a host name resolved to. */
 function networkMembers(error: AggregateError): Error[] {
-  /* A program may set anything in their place; only a list holds failures. */
-  const gathered: unknown = error.errors;
-  if (!Array.isArray(gathered)) return [];
-  return gathered.filter(
+  return error.errors.filter(
     (member: unknown): member is Error =>
-      isError(member) && !isErrorNamed(member, "AggregateError") && isNetworkFailure(member),
+      isError(member) && !isAggregateError(member) && isNetworkFailure(member),
   );
 }
 

@@ -1,4 +1,4 @@
-import { isErrorNamed } from "../is-error";
+import { isAggregateError } from "../is-error";
 import { REDACT_BOUNDS } from "./bounds";
 import { redactedText } from "./redacted-text";
 import { attempt, FAILED, UNREADABLE } from "./unreadable";
@@ -35,9 +35,7 @@ export function redactedError(error: Error, read: ReadPart): Error {
   const hasCause = attempt(() => "cause" in error) === true;
   const given = hasCause ? attempt(() => error.cause) : undefined;
   const cause = given === FAILED ? UNREADABLE : hasCause ? read(given) : undefined;
-  const gathered = attempt(() =>
-    isErrorNamed(error, "AggregateError") ? error.errors : undefined,
-  );
+  const gathered = attempt(() => (isAggregateError(error) ? error.errors : undefined));
   const errors = Array.isArray(gathered) ? readEach(gathered, read) : undefined;
   const names = attempt(() => Object.keys(error));
   const fields = (names === FAILED ? [] : names)

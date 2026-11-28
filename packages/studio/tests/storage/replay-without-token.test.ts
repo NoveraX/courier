@@ -177,10 +177,39 @@ function threadTime(): number {
   return (user + system) / 1000;
 }
 
-/* What each of two runs taken in turn spends all told, at the least: a system that counts a thread's
-   time by its clock's ticks, some 16 ms apart on Windows, counts a short run as no time or a whole
-   tick, and only many of them as what they took. */
+/* The least time the thread's clock tells apart, in milliseconds. macOS counts a thread's time as it
+   runs: some hundredths of one. Linux counts a running thread's at each tick of its scheduler, a
+   millisecond or a few by how the kernel was built; Windows at each tick of its clock, some 16 ms
+   apart, and reads it in whole milliseconds, so that one step reads 15 and the next 16 — the longest
+   of three is taken. A run the clock reads as some time took more than that time less a step. */
+function threadClockStep(): number {
+  let step = 0;
+  for (let steps = 0; steps < 3; steps++) {
+    const from = threadTime();
+    let now = from;
+    while (now === from) now = threadTime();
+    step = Math.max(step, now - from);
+  }
+  return step;
+}
+
+/* What a run spends all told, over the runs a measure takes, at the least: a system that counts a
+   thread's time by its clock's ticks, some 16 ms apart on Windows, counts a short run as no time or
+   a whole tick, and only many of them as what they took. */
 const SPENT_MS = 100;
+
+/* What a run takes Studio's main thread, over runs taken until they spent SPENT_MS. */
+async function threadTimeOf(run: () => Promise<void>): Promise<number> {
+  let spent = 0;
+  let counted = 0;
+  while (spent < SPENT_MS) {
+    const started = threadTime();
+    await run();
+    spent += threadTime() - started;
+    counted += 1;
+  }
+  return spent / counted;
+}
 
 /* What each of two runs takes Studio's main thread, over runs taken in turn until each spent SPENT_MS. */
 async function threadTimeOfEach(
@@ -399,6 +428,7 @@ describe("the request log, replayed to a page without the token", () => {
   }, 120_000);
 
   it("holds Studio no longer at a time than a page with the token holds it once, at a log of 16 MB", async () => {
+    const step = threadClockStep();
     const withToken: number[] = [];
     const withoutToken: number[] = [];
     for (let round = 0; round < 3; round++) {
@@ -406,9 +436,11 @@ describe("the request log, replayed to a page without the token", () => {
       for (let n = 0; n < MAX_REQUESTS; n++) large(log, `r${n}`);
       log.replayPayload();
 
-      const started = threadTime();
-      await replayToPage(pageSocket(true, false).socket, "events:replay", log);
-      withToken.push(threadTime() - started);
+      withToken.push(
+        await threadTimeOf(() =>
+          replayToPage(pageSocket(true, false).socket, "events:replay", log),
+        ),
+      );
       withoutToken.push(
         await longestTurn(() => {
           /* The machine is busy as the replay is read: the system pauses the thread longer than a
@@ -419,9 +451,11 @@ describe("the request log, replayed to a page without the token", () => {
       );
     }
 
-    expect(Math.min(...withoutToken), `a page with the token: ${withToken}`).toBeLessThan(
-      Math.min(...withToken),
-    );
+    /* The longest turn at the least of what it took, against what a replay with the token takes over
+       many: by a clock that ticks some 16 ms apart, a turn of 20 ms and a replay of 40 can read the
+       same, as a Windows runner of CI read 31 ms of each. */
+    const said = `with the token: ${withToken.map((ms) => ms.toFixed(1))}; a step: ${step.toFixed(3)}`;
+    expect(Math.min(...withoutToken) - step, said).toBeLessThan(Math.min(...withToken));
   }, 180_000);
 
   it("costs a page without the token what it costs a page with it, at a log of 1.6 MB and of 16 MB", async () => {

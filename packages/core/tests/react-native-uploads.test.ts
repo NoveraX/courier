@@ -3,16 +3,18 @@
  * it is sent.
  *
  * A form names a file on the device by where it is — React Native's
- * `{ uri, name, type }`, or an expo-file-system `File`, a native object whose
- * `uri`, `name` and `type` are getters of its class's — or holds its bytes,
- * as a `Blob`. React Native's networking, its XMLHttpRequest and React
- * Native's own fetch built on it, reads a file from the `uri` a part holds
- * as its own, as `getParts()` copies a part's own properties alone, and drops
- * a `Blob` from a form: Android leaves it out of the request it sends and
- * fails the call, iOS sends it empty. expo/fetch reads a part's bytes, and
- * refuses a file named by its `uri` alone. An expo-file-system `File` sent
- * through XMLHttpRequest reached the server empty, or not at all; so did a
- * `Blob` in an upload that reported its progress; and a call kept within its
+ * `{ uri, name, type }`, or an expo-file-system `File`, a native object
+ * whose `uri`, `name` and `type` are getters of its class's — or holds its
+ * bytes, as a `Blob`. React Native's networking, its XMLHttpRequest and
+ * React Native's own fetch built on it, reads a file from the `uri` a part
+ * holds as its own, as `getParts()` copies a part's own properties alone,
+ * and drops a `Blob` from a form: Android leaves it out of the request it
+ * sends and fails the call, iOS sends it empty. Android sends no file of no
+ * type, and fails the call before sending anything. expo/fetch reads a
+ * part's bytes, and refuses a file named by its `uri` alone. An
+ * expo-file-system `File` sent through XMLHttpRequest reached the server
+ * empty, or not at all; so did a `Blob` in an upload that reported its
+ * progress; a file of no type never left Android; and a call kept within its
  * origin refused the `File`, which expo/fetch reads.
  */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -248,6 +250,30 @@ describe("a form holding a Blob, in an app whose fetch is React Native's own und
     },
   );
 });
+
+describe.each<AppFetch>(["expo", "expo-with-react-native-fetch"])(
+  "a form holding React Native's { uri, name } of no type, in an app whose fetch is %s's",
+  (fetch) => {
+    it.each([
+      ["names none", { name: "scan.bin" }],
+      ["names an empty one", { name: "scan.bin", type: "" }],
+    ])(
+      "goes through XMLHttpRequest under application/octet-stream when it %s, as Android sends no file of none",
+      async (_, named) => {
+        api = await storing();
+        asReactNative(fetch);
+        const form = formOf(["file", { uri: pathToFileURL(written("scan.bin")).href, ...named }]);
+
+        const stored = await caller(api).upload(form);
+
+        expect(stored).toEqual({ stored: true });
+        expect(partsOf(api.received[0])).toEqual([
+          filePart("file", "scan.bin", "application/octet-stream", PHOTO),
+        ]);
+      },
+    );
+  },
+);
 
 describe("a form holding React Native's { uri, name, type }, in an app whose fetch is expo/fetch", () => {
   const named = () => ({

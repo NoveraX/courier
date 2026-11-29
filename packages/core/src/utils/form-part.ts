@@ -48,6 +48,24 @@ export function holdsOwnUri(part: object): boolean {
   return Object.prototype.propertyIsEnumerable.call(part, "uri");
 }
 
+/**
+ * Whether a part of a form names the type its file goes under: some text,
+ * which React Native's `getParts()` reads of the part, and without which
+ * Android sends no file on the device — it fails the call before sending
+ * anything.
+ *
+ * @param part - A part of a form
+ * @returns Whether it names a type
+ * @example
+ * ```ts
+ * namesType({ uri: "file:///photo.jpg", type: "image/jpeg" }); // true
+ * ```
+ */
+export function namesType(part: object): boolean {
+  const type: unknown = Reflect.get(part, "type");
+  return typeof type === "string" && type !== "";
+}
+
 function isBlob(value: object): boolean {
   return typeof Blob !== "undefined" && value instanceof Blob;
 }

@@ -186,7 +186,7 @@ export async function upload(photo: File, onProgress: (share: number) => void) {
 }
 ```
 
-Through XMLHttpRequest a `File` goes under its name and its type, and one whose type the device does not know under `application/octet-stream`, as a browser sends a file of no type: Android sends no file without one. A file you know by its address goes as React Native's object, which the DOM's `FormData` type does not know:
+Through XMLHttpRequest a file goes under its name and its type, and one of none — a `File` whose type the device does not know, or `{ uri, name }` given none — under `application/octet-stream`, as a browser sends a file of no type: Android sends no file on the device without one, and fails the call before sending anything. A file you know by its address goes as React Native's object, which the DOM's `FormData` type does not know:
 
 ```ts title="src/upload-address.ts"
 export function photoForm(uri: string) {

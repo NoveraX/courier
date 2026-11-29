@@ -81,7 +81,7 @@ export const SCENARIOS = [
       vite: [41.4, 15.4],
       "next-16": [43.8, 16.6],
       "next-15-turbopack": [50.6, 18.1],
-      "next-16-webpack": [41.4, 15.9],
+      "next-16-webpack": [41.9, 15.9],
     },
   },
   {

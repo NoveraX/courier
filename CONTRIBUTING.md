@@ -290,7 +290,9 @@ its own, with what it measures. Turbopack then builds the same bytes on
 every machine; webpack's build of the same releases can come out some tens
 of bytes apart on another, up to 69 gzipped so far, which the budget rule's
 1 % of room covers. Should CI ever measure more, the budget goes up as any
-budget does: in a commit of its own that says why.
+budget does: in a commit of its own that says why. Each run tells what each
+page measured, past its budget or within it, as a notice on its job, so a
+budget comes down by the rule from what CI measured too.
 `next-15`, with webpack, and `next-16-cache-components`, with Turbopack, keep
 to the newest releases of Next.js 15 and 16. A version Courier starts to
 support goes into `targets.json`.

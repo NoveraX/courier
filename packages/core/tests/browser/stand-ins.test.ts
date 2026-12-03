@@ -74,6 +74,12 @@ describe("the stand-ins of the modules only a server runs", () => {
       "browser/utils/kept-within-origin": "src/browser/utils/kept-within-origin.ts",
       "utils/response-takes-streams": "src/utils/response-takes-streams.ts",
       "browser/utils/response-takes-streams": "src/browser/utils/response-takes-streams.ts",
+      "utils/response-answer": "src/utils/response-answer.ts",
+      "browser/utils/response-answer": "src/browser/utils/response-answer.ts",
+      "utils/failure-answer": "src/utils/failure-answer.ts",
+      "browser/utils/failure-answer": "src/browser/utils/failure-answer.ts",
+      "utils/cache-headers": "src/utils/cache-headers.ts",
+      "browser/utils/cache-headers": "src/browser/utils/cache-headers.ts",
     });
   });
 });

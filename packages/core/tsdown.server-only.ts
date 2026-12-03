@@ -20,8 +20,11 @@ import type { TsdownPlugin } from "tsdown";
  * of server-sent events goes with, which on a page is never one that
  * cannot hand its answer over so, the fetch each hop of a call kept within
  * its origin goes with, which on a page is none, as a browser follows a
- * redirect itself, and whether the platform makes a `Response` of a
- * stream, as every browser does.
+ * redirect itself, whether the platform makes a `Response` of a stream, as
+ * every browser does, and a call's answer as a `Response` — the proxy's to
+ * a page, a server caller's that asked for one — with the status a failure
+ * is answered with and what a shared cache is told of how long the answer
+ * keeps, which a page, answering no call with a `Response`, never builds.
  * The package's `imports` field sends a bundler that builds for the
  * browser to `lib/browser/`, and everything else — Node, Edge, React
  * Native — to the modules themselves.
@@ -51,6 +54,9 @@ export const SERVER_ONLY_MODULES = [
   "realtime/sse/sse-fetch",
   "utils/kept-within-origin",
   "utils/response-takes-streams",
+  "utils/response-answer",
+  "utils/failure-answer",
+  "utils/cache-headers",
 ] as const;
 
 const SOURCE = resolve(import.meta.dirname, "src");

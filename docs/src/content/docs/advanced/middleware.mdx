@@ -44,6 +44,7 @@ type MiddlewareContext = {
   variables?: unknown                  // Request variables — can be modified
   headers: Headers                     // Request headers — can be modified
   transport?: "http" | "sse" | "ws"    // What kind of call it is
+  stream?: boolean                     // Whether the caller reads the answer as it comes, its body unread
   request?: Request                    // The incoming request, when a proxy runs the call
   kind?: "query" | "mutation"          // Whether the endpoint reads or writes
   carriesSession?: boolean             // Whether the call carries the user's session

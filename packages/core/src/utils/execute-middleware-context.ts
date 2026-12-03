@@ -31,6 +31,8 @@ export interface MiddlewareContextInput {
   idempotencyHeader?: string | undefined;
   /** What the call is, when it is a request the session makes rather than an endpoint's */
   purpose?: CallPurpose | undefined;
+  /** Whether the caller reads the answer as it comes, its body unread */
+  stream?: boolean | undefined;
 }
 
 /**
@@ -66,6 +68,7 @@ export function buildMiddlewareContext(input: MiddlewareContextInput): Middlewar
     signal,
     idempotencyHeader: keyHeader,
     purpose,
+    stream,
   } = ownFields(input);
   const { req: nextRequest, headers: nextHeaders } = ownFields(context);
   const agent = agentOf(context);
@@ -107,6 +110,7 @@ export function buildMiddlewareContext(input: MiddlewareContextInput): Middlewar
     kind,
     signal,
     ...(purpose && { purpose }),
+    ...(stream && { stream: true }),
     ...(agent && { agent }),
     ...(idempotencyKey && { idempotencyKey }),
     _requestId: requestId || undefined,

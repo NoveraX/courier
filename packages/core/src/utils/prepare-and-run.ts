@@ -92,6 +92,7 @@ async function runHeld(
     signal,
     idempotencyHeader: idempotencyHeader(ownField(endpointOptions, "idempotencyKey")),
     purpose: target.purpose,
+    stream,
   });
 
   /* Source-level middleware wraps endpoint-level, so a concern declared once

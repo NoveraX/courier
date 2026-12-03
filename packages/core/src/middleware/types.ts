@@ -19,6 +19,12 @@ export type MiddlewareContext = {
   /** Transport type — "http" for standard requests, "sse"/"ws" for realtime */
   transport?: "http" | "sse" | "ws" | undefined;
   /**
+   * Whether the caller reads the answer as it comes, `.with({ stream: true })`:
+   * the answer's `data` is its body unread, a stream its caller alone reads,
+   * so no other call's answer stands in for it and none is kept of it.
+   */
+  stream?: boolean | undefined;
+  /**
    * The request as it arrived, before `allowedHeaders` narrowed it.
    *
    * `headers` above is the outbound set: a credential the allowlist does not

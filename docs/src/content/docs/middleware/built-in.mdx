@@ -356,7 +356,7 @@ declare function cacheMiddleware(options: {
 }): Middleware
 ```
 
-Caches successful responses (2xx status) of endpoints that read, each under its scope's partition, its endpoint and its variables. Non-2xx responses are never cached, nor the answers to a request the session makes for itself, such as the [double-submit token](/docs/server-side/session) a write asks for: it is made for the cookie its answer sets. A stream or a channel is not cached either: its middleware run as it opens, for the headers they add, and the cache passes it on to the middleware after it.
+Caches successful responses (2xx status) of endpoints that read, each under its scope's partition, its endpoint and its variables. Non-2xx responses are never cached, nor the answers to a request the session makes for itself, such as the [double-submit token](/docs/server-side/session) a write asks for: it is made for the cookie its answer sets. A stream or a channel is not cached either: its middleware run as it opens, for the headers they add, and the cache passes it on to the middleware after it. Nor is a call that reads its answer as it comes, made `.with({ stream: true })`: it asks for the body unread, so it is sent, and nothing is kept of it.
 
 ```ts title="lib/sources.ts"
 const api = defineApi({

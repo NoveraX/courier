@@ -194,6 +194,8 @@ function isCacheable(ctx: MiddlewareContext): boolean {
   /* A stream or a channel runs its chain as it opens, for the headers its middleware add: it has
      no answer to keep, and one given from the store would leave out the middleware after it. */
   if (ctx.transport !== undefined && ctx.transport !== "http") return false;
+  /* A call that reads its answer as it comes asks for the body unread, which no record is. */
+  if (ctx.stream) return false;
   if (ctx.kind === "mutation") return false;
   /* A request the session makes is made for the cookies its answer sets. */
   if (ctx.purpose !== undefined) return false;

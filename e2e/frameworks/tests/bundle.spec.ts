@@ -66,7 +66,8 @@ for (const scenario of SCENARIOS) {
     const [budget, budgetGzipped] = scenario.budget[id];
     test.info().annotations.push({
       type: MEASURED,
-      description: `${bundle} of next@${release}: ${(bytes / KIB).toFixed(1)} KiB, ${(gzipped / KIB).toFixed(1)} KiB gzipped at start — ${bytes} and ${gzipped} bytes (budget ${budget}, ${budgetGzipped})`,
+      /* The page's name too: GitHub writes a notice into the job's log without its title. */
+      description: `${scenario.name}: ${bundle} of next@${release}, ${(bytes / KIB).toFixed(1)} KiB, ${(gzipped / KIB).toFixed(1)} KiB gzipped at start — ${bytes} and ${gzipped} bytes (budget ${budget}, ${budgetGzipped})`,
     });
 
     /* Each held on its own, so a page past both budgets says what it measured against each: a

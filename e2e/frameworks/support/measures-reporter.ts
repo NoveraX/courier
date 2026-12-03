@@ -18,10 +18,10 @@ function escaped(value: string, inProperty: boolean): string {
 }
 
 export default class MeasuresReporter implements Reporter {
-  readonly #write: (line: string) => void;
+  readonly #write: (chunk: string) => void;
 
-  constructor(options: { readonly write?: (line: string) => void } = {}) {
-    this.#write = options.write ?? ((line) => process.stdout.write(`${line}\n`));
+  constructor(options: { readonly write?: (chunk: string) => void } = {}) {
+    this.#write = options.write ?? ((chunk) => process.stdout.write(chunk));
   }
 
   /* Its lines are commands GitHub reads, as the GitHub reporter's are, so Playwright still prints
@@ -33,7 +33,11 @@ export default class MeasuresReporter implements Reporter {
   onTestEnd(test: TestCase, result: TestResult): void {
     for (const { type, description } of result.annotations) {
       if (type !== MEASURED || description === undefined) continue;
-      this.#write(`::notice title=${escaped(test.title, true)}::${escaped(description, false)}`);
+      /* GitHub reads a command only at a line's start, and the dot reporter beside this one leaves
+         its line open after a test's dot, as the GitHub reporter allows for before its own. */
+      this.#write(
+        `\n::notice title=${escaped(test.title, true)}::${escaped(description, false)}\n`,
+      );
     }
   }
 }

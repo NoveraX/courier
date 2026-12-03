@@ -138,6 +138,7 @@ export function wsHandlerOptions(
     clientIp: config.clientIp,
     authorize: config.authorize,
     onConnect: config.onConnect,
+    identity: config.identity,
     authTimeoutMs: config.authTimeoutMs,
     onDisconnect: config.onDisconnect,
     onError: config.onError,

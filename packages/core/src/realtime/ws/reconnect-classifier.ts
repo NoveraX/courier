@@ -58,6 +58,9 @@ function refusedForGood(code: number): boolean {
  *   one of the client's own version refused a broken first frame.
  * - 4401: credentials refused, expired or not renewed in time — asked for
  *   anew once, and sent only if they changed.
+ * - 4205: credentials renewed on the connection named another user — it
+ *   reconnects as any other close does, with the credentials asked for
+ *   anew, and its subscriptions are made again as that user.
  * - 4429: a limit; with the server's `retryAfterMs`, tried again after it,
  *   and without one, given up.
  * - 4000–4099, the rest of 4400–4499 but 4408 — an answer to what the

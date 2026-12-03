@@ -148,8 +148,8 @@ export interface WSHandlerConfig<TConnect extends ConnectResult = ConnectResult>
   /**
    * Per-subscription authorization — throw or return false to reject. It
    * runs before the subscription joins its topic or is sent anything, and
-   * again for each subscription when `onReauth` changes the connection's
-   * metadata, so who may hold a subscription is checked here: `onJoin` and
+   * again for each subscription when `onReauth` changes the metadata of the
+   * same user, so who may hold a subscription is checked here: `onJoin` and
    * a channel's generator run once it has joined.
    */
   authorize?:
@@ -181,6 +181,19 @@ export interface WSHandlerConfig<TConnect extends ConnectResult = ConnectResult>
         auth: WSAuthParams | undefined;
       }) => TConnect)
     | undefined;
+  /**
+   * Who the connection's user is, read from its metadata: `(meta) =>
+   * meta.userId`, a string or a number, or `undefined` for a connection of
+   * no one. Read once `onConnect` has admitted it, and on each metadata
+   * `onReauth` returns: another user — one signing in or out among them —
+   * closes the connection with 4205, and its client connects again as that
+   * user, every subscription made anew; the same user with other fields
+   * stays connected, `authorize` run again for its subscriptions. Without
+   * it, any change to the metadata closes the connection so. Anything else
+   * it returns, or a throw, closes the connection with 1011, which the
+   * client retries.
+   */
+  identity?: ((meta: ConnectionMeta<TConnect>) => string | number | null | undefined) | undefined;
   /**
    * How long `onConnect` waits for the client's `auth` frame, the first a
    * Courier client sends (default 3000 ms). A client that sends none by
@@ -222,10 +235,13 @@ export interface WSHandlerConfig<TConnect extends ConnectResult = ConnectResult>
    * set, as nothing could check them. A connection's are checked one at a
    * time, in the order they came. Taken, those sent after
    * `connections.requireAuth` asked lift the deadline it set; once ones sent
-   * before are taken, the client is asked again. When the metadata returned
-   * differs from the old — a field added, removed, or not `Object.is` the one
-   * it had — `authorize` runs again for each of its subscriptions, and
-   * nothing else does: one it now refuses ends with 4403.
+   * before are taken, the client is asked again. Metadata of another user,
+   * as `identity` reads it — or any that differs from the old, a field
+   * added, removed or not `Object.is` the one it had, on a handler without
+   * `identity` — is not taken: the connection is closed with 4205, and its
+   * client connects again as that user. The same user's that differs runs
+   * `authorize` again for each of its subscriptions, and nothing else: one
+   * it now refuses ends with 4403.
    */
   onReauth?:
     | ((info: {

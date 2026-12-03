@@ -7,6 +7,7 @@ import { closeOf, type SessionClose } from "./ws-close";
 import { connectionFields } from "./ws-connection-fields";
 import type { WSSocketContext } from "./ws-context";
 import { frameCredentials, withFrameHeaders } from "./ws-frame-credentials";
+import { sameFields, sameUser } from "./ws-identity";
 import { reauthorizeSubscriptions } from "./ws-reauthorize";
 import type { ReauthDeadline } from "./ws-session";
 
@@ -21,8 +22,11 @@ const TIMED_OUT = Symbol("onReauth did not settle in time");
  * returns the connection's new metadata, which replaces the old whole; from
  * then on its subscriptions are made with those headers, the deadline
  * `connections.requireAuth` set is lifted, and `authorize` runs again for
- * each subscription it holds when who it is changed — a field added,
- * removed or given another value. Credentials `onReauth` refuses close the connection at once —
+ * each subscription it holds when the metadata changed — a field added,
+ * removed or given another value. Metadata of another user — as the
+ * handler's `identity` reads it, or any change at all on a handler without
+ * one — is not taken: the connection is closed with 4205, and its client
+ * connects again as that user. Credentials `onReauth` refuses close the connection at once —
  * and so does any, on a handler with no `onReauth` to check them: the
  * connection holds on to nothing it was not shown to be.
  *
@@ -107,22 +111,26 @@ async function renew(
   } finally {
     clearTimeout(timer);
   }
+  /* Another user is a new connection: what its subscriptions and handlers hold was set up for the
+     one it was, which it ends as. */
+  let stays: boolean;
+  try {
+    stays = sameUser(ctx, next);
+  } catch (error) {
+    log.error(`identity could not read who the connection is (conn=${ctx.connectionId})`, error);
+    ctx.session.close({ kind: "internal" });
+    return;
+  }
+  if (!stays) {
+    ctx.session.close({ kind: "identity-changed" });
+    return;
+  }
   const changed = !sameFields(ctx.meta, next);
   ctx.meta = next;
   ctx.request = request;
   ctx.registry.updateMeta(ctx.connectionId, ctx.meta);
   ctx.session.credentialsRenewed(msg.id, answered);
   if (changed) await reauthorizeSubscriptions(ctx);
-}
-
-/* Whether two metadata hold the same fields with the same values: one added,
-   removed or changed makes the connection someone else. */
-function sameFields(before: Record<string, unknown>, after: Record<string, unknown>): boolean {
-  const fields = Object.keys(before);
-  if (fields.length !== Object.keys(after).length) return false;
-  return fields.every(
-    (field) => Object.hasOwn(after, field) && Object.is(before[field], after[field]),
-  );
 }
 
 /* Logged on one line with what was thrown, and closed at once with the

@@ -6,6 +6,7 @@ import { awaitCredentials } from "./ws-admit";
 import { closeOf, type SessionClose } from "./ws-close";
 import { connectionFields } from "./ws-connection-fields";
 import type { WSSocketContext } from "./ws-context";
+import { identityOf } from "./ws-identity";
 import type { WSInbox } from "./ws-inbox";
 import type { WSHandlerConfig } from "./ws-types";
 
@@ -56,7 +57,8 @@ const TIMED_OUT = Symbol("onConnect did not settle in time");
  * or credentials `onConnect` refuses close the connection with why, after
  * `auth_error`, and the refusal is logged on one line; an `onConnect` that
  * has not settled by its deadline closes it as a fault of the server,
- * which the client may retry. From the moment `onConnect` says who it is,
+ * which the client may retry, as does an `identity` that cannot read who
+ * its user is from that metadata. From the moment `onConnect` says who it is,
  * a command reaches it: a sign-out or an eviction ends it, and credentials
  * asked for again are asked for once it is let in. Under a limit on its
  * key's connections it then takes its place, unless it has ended by then,
@@ -112,6 +114,14 @@ export async function admitConnection(
       clearTimeout(timer);
     }
   }
+  /* Who its user is, as the handler's identity reads it: an identity that throws, or names no
+     user, is the server's fault, which the client retries. */
+  if (!readIdentity(ctx)) {
+    const why = { kind: "internal" } as const;
+    ctx.session.close(why);
+    await disconnected(ctx, rules, rules.ended() ?? closeOf(why).code);
+    return REFUSED;
+  }
   /* Admitted by onConnect, so onDisconnect hears of it however it ends here. Who it is is known:
      a sign-out or an eviction that comes while its place is taken reaches it. Ended by then, it
      takes no place, and gives up no other connection of its key. */
@@ -126,6 +136,18 @@ export async function admitConnection(
   if (code === undefined) return { kind: "admitted", id };
   await disconnected(ctx, rules, code);
   return LEFT;
+}
+
+/* The connection's user, read from what onConnect gave: false, and why logged, when it cannot be. */
+function readIdentity(ctx: WSSocketContext): boolean {
+  if (!ctx.readIdentity) return true;
+  try {
+    ctx.identity = identityOf(ctx.readIdentity, ctx.meta);
+    return true;
+  } catch (error) {
+    log.error(`identity could not read who the connection is (conn=${ctx.connectionId})`, error);
+    return false;
+  }
 }
 
 async function disconnected(ctx: WSSocketContext, rules: AdmissionRules, code: number) {

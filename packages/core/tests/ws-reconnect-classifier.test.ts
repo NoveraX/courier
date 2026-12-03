@@ -29,6 +29,7 @@ describe("classifyClose", () => {
     [1015, "TLS handshake"],
     [4100, "the client gave the socket up for silent"],
     [4200, "a code nothing names"],
+    [4205, "credentials renewed as another user, whom it connects again as"],
     [4408, "a heartbeat or admission timeout"],
     [9999, "a code no range names"],
   ])("reconnects after %i (%s)", (code) => {

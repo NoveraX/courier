@@ -2,8 +2,9 @@
  * Who a connection is, through a WebSocket handler: the credentials it is
  * admitted on, and those it sends again on its open socket. A refusal
  * closes it at once, with why; a hook that does not settle is bounded;
- * credentials taken anew lift the deadline they were asked for by, and
- * subscriptions the renewed identity may not hold end.
+ * credentials taken anew lift the deadline they were asked for by,
+ * subscriptions the same user's renewed rights may not hold end, and those
+ * of another user close the connection with 4205.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -161,27 +162,67 @@ describe("credentials sent again on an open connection", () => {
     expect(socket.closed).toBeUndefined();
   });
 
-  it("are checked one at a time, in the order they came: the connection is who the last says", async () => {
+  it("are checked one at a time, in the order they came: the connection holds what the last says", async () => {
     const handler = serve({
-      onConnect: asUser,
+      onConnect: ({ auth }) => ({ userId: auth?.userId, scope: auth?.scope }),
+      identity: (meta) => meta.userId as string,
       onReauth: async ({ auth }) => {
         await new Promise((resolve) => setTimeout(resolve, Number(auth?.checkedInMs ?? 0)));
-        return { userId: auth?.userId };
+        return { userId: auth?.userId, scope: auth?.scope };
       },
     });
-    const { socket, connectionId } = await admitted(handler, { userId: "u1" });
+    const { socket, connectionId } = await admitted(handler, { userId: "u1", scope: "read" });
 
     socket.receive({
       type: "auth",
       id: "r8",
-      payload: { auth: { userId: "u2", checkedInMs: 60 } },
+      payload: { auth: { userId: "u1", scope: "write", checkedInMs: 60 } },
     });
-    socket.receive({ type: "auth", id: "r9", payload: { auth: { userId: "u3" } } });
+    socket.receive({ type: "auth", id: "r9", payload: { auth: { userId: "u1", scope: "admin" } } });
 
     await expect
       .poll(() => socket.sent.filter((m) => m.type === "auth_ok").map((m) => m.id))
       .toEqual(["a0", "r8", "r9"]);
-    expect(handler.connections.get(connectionId)?.meta).toEqual({ userId: "u3" });
+    expect(handler.connections.get(connectionId)?.meta).toEqual({ userId: "u1", scope: "admin" });
+  });
+
+  it("of another user close the connection with 4205, the frames after them unchecked", async () => {
+    const checked: unknown[] = [];
+    const left: unknown[] = [];
+    const handler = serve({
+      onConnect: asUser,
+      identity: (meta) => meta.userId as string,
+      onReauth: async ({ auth }) => {
+        checked.push(auth?.userId);
+        await new Promise((resolve) => setTimeout(resolve, Number(auth?.checkedInMs ?? 0)));
+        return { userId: auth?.userId };
+      },
+      onDisconnect: ({ meta, code }) => {
+        left.push({ meta, code });
+      },
+    });
+    const { socket } = await admitted(handler, { userId: "u1" });
+    const roomTopic = qualifyTopic("api.live.room", {});
+    socket.receive({ type: "subscribe", id: "s1", topic: roomTopic });
+    await expect.poll(() => socket.sent.filter((m) => m.type === "subscribed")).toHaveLength(1);
+
+    socket.receive({
+      type: "auth",
+      id: "r8",
+      payload: { auth: { userId: "u2", checkedInMs: 30 } },
+    });
+    socket.receive({ type: "auth", id: "r9", payload: { auth: { userId: "u3" } } });
+
+    await expect.poll(() => left).toEqual([{ meta: { userId: "u1" }, code: 4205 }]);
+    expect(socket.closed).toMatchObject({ code: 4205, reason: "Signed in as another user" });
+    expect(socket.sent.at(-1)).toEqual({
+      type: "disconnect",
+      code: 4205,
+      reason: "Signed in as another user",
+    });
+    expect(socket.sent.filter((m) => m.type === "auth_ok").map((m) => m.id)).toEqual(["a0"]);
+    expect(checked).toEqual(["u2"]);
+    expect(handler.connections.count).toBe(0);
   });
 
   it("lift only a deadline set before they came: one set while they were checked stands, and is asked for again", async () => {
@@ -210,20 +251,21 @@ describe("credentials sent again on an open connection", () => {
       .toMatchObject({ code: 4401, reason: "Credentials not renewed in time" });
   });
 
-  it("end each subscription the renewed identity may not hold, with 4403, and keep the rest", async () => {
+  it("end each subscription the same user's renewed rights may not hold, with 4403, and keep the rest", async () => {
     const handler = serve({
-      onConnect: asUser,
-      onReauth: ({ auth }) => ({ userId: auth?.userId }),
-      authorize: ({ meta, method }) => method === "lobby" || meta.userId === "u1",
+      onConnect: ({ auth }) => ({ userId: auth?.userId, role: auth?.role }),
+      identity: (meta) => meta.userId as string,
+      onReauth: ({ auth }) => ({ userId: auth?.userId, role: auth?.role }),
+      authorize: ({ meta, method }) => method === "lobby" || meta.role === "editor",
     });
-    const { socket } = await admitted(handler, { userId: "u1" });
+    const { socket } = await admitted(handler, { userId: "u1", role: "editor" });
     const roomTopic = qualifyTopic("api.live.room", {});
     const lobbyTopic = qualifyTopic("api.live.lobby", {});
     socket.receive({ type: "subscribe", id: "s1", topic: roomTopic });
     socket.receive({ type: "subscribe", id: "s2", topic: lobbyTopic });
     await expect.poll(() => socket.sent.filter((m) => m.type === "subscribed")).toHaveLength(2);
 
-    socket.receive({ type: "auth", id: "r6", payload: { auth: { userId: "u2" } } });
+    socket.receive({ type: "auth", id: "r6", payload: { auth: { userId: "u1", role: "viewer" } } });
 
     await expect
       .poll(() => socket.sent.find((m) => m.type === "complete"))
@@ -232,12 +274,13 @@ describe("credentials sent again on an open connection", () => {
     expect(socket.closed).toBeUndefined();
   });
 
-  it("replace the metadata with what onReauth returns: a field it leaves out is gone, and who the connection is has changed", async () => {
+  it("replace the metadata with what onReauth returns: a field it leaves out is gone, and authorize reads what is left", async () => {
     const handler = serve({
       onConnect: ({ auth }): { userId: unknown; admin?: true } => ({
         userId: auth?.userId,
         admin: true,
       }),
+      identity: (meta) => meta.userId as string,
       onReauth: ({ auth }) => ({ userId: auth?.userId }),
       authorize: ({ meta, method }) => method === "lobby" || meta.admin === true,
     });

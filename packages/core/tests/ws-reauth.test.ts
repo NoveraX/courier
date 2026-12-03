@@ -62,10 +62,12 @@ describe("handleReauth", () => {
   });
 
   it("calls onReauth with the handshake and the frame, and keeps what it returns", async () => {
-    const onReauth = vi.fn().mockResolvedValue({ userId: "user-2", role: "admin" });
+    const onReauth = vi.fn().mockResolvedValue({ userId: "user-1", role: "admin" });
     const updateMeta = vi.fn();
     const { ctx, socket } = createMockCtx({
       onReauth,
+      readIdentity: (meta) => meta.userId as string,
+      identity: "user-1",
       registry: {
         updateMeta,
         getEntry: vi.fn(() => undefined),
@@ -160,6 +162,114 @@ describe("handleReauth", () => {
     expect(updateMeta).not.toHaveBeenCalled();
   });
 
+  it("closes with 4205 when the credentials name another user, and takes nothing of them", async () => {
+    const onReauth = vi.fn().mockResolvedValue({ userId: "user-2" });
+    const updateMeta = vi.fn();
+    const { ctx, sent, socket } = createMockCtx({
+      onReauth,
+      readIdentity: (meta) => meta.userId as string,
+      identity: "user-1",
+      registry: { updateMeta } as unknown as InternalConnectionRegistry,
+    });
+
+    await handleReauth(ctx, {
+      type: "auth",
+      id: "6",
+      payload: { headers: { authorization: "Bearer someone-else" } },
+    });
+
+    expect(socket.sent.at(-1)).toEqual({
+      type: "disconnect",
+      code: 4205,
+      reason: "Signed in as another user",
+    });
+    expect(socket.closed).toMatchObject({ code: 4205, reason: "Signed in as another user" });
+    expect(ctx.meta).toEqual({ userId: "user-1" });
+    expect(ctx.request.headers.has("authorization")).toBe(false);
+    expect(updateMeta).not.toHaveBeenCalled();
+    expect(sent).toEqual([]);
+  });
+
+  it.each([
+    ["signs out", { userId: "user-1" }, "user-1", {}],
+    ["signs in", {}, undefined, { userId: "user-1" }],
+  ] as const)(
+    "closes with 4205 when a user %s on the connection",
+    async (_, meta, identity, next) => {
+      const { ctx, socket } = createMockCtx({
+        meta: { ...meta },
+        onReauth: vi.fn().mockResolvedValue(next),
+        readIdentity: (fields) => fields.userId as string | undefined,
+        identity,
+      });
+
+      await handleReauth(ctx, { type: "auth", id: "7", payload: { auth: { token: "t" } } });
+
+      expect(socket.closed).toMatchObject({ code: 4205 });
+      expect(ctx.meta).toEqual(meta);
+    },
+  );
+
+  it("keeps the connection of a user whose identity is a number read again as the same", async () => {
+    const { ctx, socket } = createMockCtx({
+      meta: { userId: 42 },
+      onReauth: vi.fn().mockResolvedValue({ userId: 42, scope: "write" }),
+      readIdentity: (meta) => meta.userId as number,
+      identity: "42",
+    });
+
+    await handleReauth(ctx, { type: "auth", id: "8", payload: { auth: { token: "t" } } });
+
+    expect(socket.closed).toBeUndefined();
+    expect(ctx.meta).toEqual({ userId: 42, scope: "write" });
+  });
+
+  it("closes on any change to the metadata without identity, saying once how to keep the user's", async () => {
+    const output = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const onReauth = vi.fn().mockResolvedValue({ userId: "user-1", role: "admin" });
+    const first = createMockCtx({ onReauth });
+    const second = createMockCtx({ onReauth });
+
+    await handleReauth(first.ctx, { type: "auth", id: "9", payload: { auth: { token: "t" } } });
+    await handleReauth(second.ctx, { type: "auth", id: "9", payload: { auth: { token: "t" } } });
+
+    expect(first.socket.closed).toMatchObject({ code: 4205 });
+    expect(second.socket.closed).toMatchObject({ code: 4205 });
+    const told = output.mock.calls.filter((call) => String(call[1]).includes("identity"));
+    expect(told).toHaveLength(1);
+    expect(String(told[0]![1])).toContain("identity: (meta) => meta.userId");
+    output.mockRestore();
+  });
+
+  it("keeps the connection without identity when the metadata is the same, field for field", async () => {
+    const { ctx, socket } = createMockCtx({
+      onReauth: vi.fn().mockResolvedValue({ userId: "user-1" }),
+    });
+
+    await handleReauth(ctx, { type: "auth", id: "10", payload: { auth: { token: "t" } } });
+
+    expect(socket.closed).toBeUndefined();
+    expect(socket.sent.at(-1)).toMatchObject({ type: "auth_ok", id: "10" });
+  });
+
+  it("closes with 1011, logging why, when identity cannot read who the renewed metadata names", async () => {
+    const output = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { ctx, socket } = createMockCtx({
+      onReauth: vi.fn().mockResolvedValue({ userId: { id: 1 } }),
+      readIdentity: (meta) => meta.userId as string,
+      identity: "user-1",
+    });
+
+    await handleReauth(ctx, { type: "auth", id: "11", payload: { auth: { token: "t" } } });
+
+    expect(socket.closed).toMatchObject({ code: 1011 });
+    expect(ctx.meta).toEqual({ userId: "user-1" });
+    expect(
+      output.mock.calls.some((call) => String(call[1]).includes("identity could not read")),
+    ).toBe(true);
+    output.mockRestore();
+  });
+
   it("answers a payload no client sends with 4400", async () => {
     const { ctx, sent } = createMockCtx();
     await handleReauth(ctx, { type: "auth", id: "4", payload: "a-bare-token" });
@@ -176,6 +286,15 @@ describe("asking a connection for its credentials again", () => {
     expect("sendAuthRequired" in courier).toBe(false);
   });
 });
+
+/* A user renewing their token: one user, whom `identity` reads, holding a token that changes. */
+const ADA = {
+  onConnect: ({ auth }: { auth: { token?: unknown } | undefined }) => ({
+    user: "ada",
+    token: auth?.token,
+  }),
+  identity: (meta: Record<string, unknown>) => meta.user as string,
+};
 
 describe("credentials the server asks a connected client for again", () => {
   let served: ServedWS | undefined;
@@ -207,9 +326,10 @@ describe("credentials the server asks a connected client for again", () => {
     served = await serveWS(
       {},
       {
+        ...ADA,
         onReauth: ({ auth }) => {
           seen.push(auth);
-          return { user: auth?.token };
+          return { user: "ada", token: auth?.token };
         },
       },
     );
@@ -221,7 +341,10 @@ describe("credentials the server asks a connected client for again", () => {
 
     expect(seen).toEqual([{ token: "t2" }]);
     expect(client?.status).toBe("connected");
-    expect(served.handler.connections.get(connectionId)?.meta).toEqual({ user: "t2" });
+    expect(served.handler.connections.get(connectionId)?.meta).toEqual({
+      user: "ada",
+      token: "t2",
+    });
   });
 
   it("are sent anew when the server asks while the client renews them of itself", async () => {
@@ -229,10 +352,11 @@ describe("credentials the server asks a connected client for again", () => {
     served = await serveWS(
       {},
       {
+        ...ADA,
         onReauth: async ({ auth }) => {
           seen.push(auth);
           if (seen.length === 1) await settle(100);
-          return { user: auth?.token };
+          return { user: "ada", token: auth?.token };
         },
       },
     );
@@ -246,7 +370,10 @@ describe("credentials the server asks a connected client for again", () => {
 
     expect(seen).toEqual([{ token: "t2" }, { token: "t3" }]);
     expect(client?.status).toBe("connected");
-    expect(served.handler.connections.get(connectionId)?.meta).toEqual({ user: "t3" });
+    expect(served.handler.connections.get(connectionId)?.meta).toEqual({
+      user: "ada",
+      token: "t3",
+    });
   });
 
   it("closes the connection when no credentials come in time", async () => {
@@ -276,12 +403,19 @@ describe("credentials the server asks a connected client for again", () => {
   it("is asked for through the registry of a handler with a pub/sub adapter", async () => {
     const pubsub = createMemoryPubSub("replica");
     await pubsub.connect();
-    served = await serveWS({}, { pubsub, onReauth: ({ auth }) => ({ user: auth?.token }) });
-    const connectionId = await connect(() => ({ frame: { auth: { token: "fresh" } } }));
+    served = await serveWS(
+      {},
+      { ...ADA, pubsub, onReauth: ({ auth }) => ({ user: "ada", token: auth?.token }) },
+    );
+    let issued = 0;
+    const connectionId = await connect(() => ({ frame: { auth: { token: `t${++issued}` } } }));
 
     void served.handler.connections.requireAuth(connectionId, { timeoutMs: 200 });
     await settle(400);
 
-    expect(served.handler.connections.get(connectionId)?.meta).toEqual({ user: "fresh" });
+    expect(served.handler.connections.get(connectionId)?.meta).toEqual({
+      user: "ada",
+      token: "t2",
+    });
   });
 });

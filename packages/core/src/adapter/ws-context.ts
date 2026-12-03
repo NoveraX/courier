@@ -90,6 +90,10 @@ export interface WSSocketContext {
    */
   request: Request;
   meta: Record<string, unknown>;
+  /** The handler's `identity`, which reads who the connection's user is from its metadata */
+  readIdentity: WSHandlerConfig["identity"];
+  /** Who the connection's user is, as `identity` read it once it was admitted: `undefined` for no one */
+  identity: string | undefined;
   maxSubscriptions: number;
   maxMessageSize: number;
   middlewareTimeoutMs: number;
@@ -189,6 +193,8 @@ export function buildContext(
     handshake: request,
     request,
     meta: {},
+    readIdentity: config.identity,
+    identity: undefined,
     maxSubscriptions,
     maxMessageSize: config.maxMessageSize ?? LIMITS.MAX_MESSAGE_SIZE,
     middlewareTimeoutMs: config.middlewareTimeoutMs ?? LIMITS.MIDDLEWARE_TIMEOUT_MS,

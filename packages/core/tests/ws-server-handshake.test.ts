@@ -141,6 +141,7 @@ describe("@noverax/courier/internal", () => {
       TRY_AGAIN_LATER: 1013,
       APPLICATION_FIRST: 4000,
       APPLICATION_LAST: 4099,
+      IDENTITY_CHANGED: 4205,
       BAD_REQUEST: 4400,
       UNAUTHORIZED: 4401,
       FORBIDDEN: 4403,

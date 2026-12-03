@@ -66,9 +66,11 @@ async function serve(): Promise<string> {
   handler = createWSHandler({
     onConnect: ({ auth, request }) => {
       connected.push({ auth, url: request.url });
-      return { token: auth?.token };
+      return { user: "ada", token: auth?.token };
     },
-    onReauth: ({ auth }) => ({ token: auth?.token }),
+    /* A renewed token of the same user: the connection stays, and holds the new one. */
+    identity: (meta) => meta.user,
+    onReauth: ({ auth }) => ({ user: "ada", token: auth?.token }),
   });
   const ws = handler;
   server = createServer();
@@ -106,7 +108,7 @@ describe("a proxy caller's ws options", () => {
     const after = await refreshRoundTrip();
 
     expect(connected).toEqual([{ auth: { token: "token-1" }, url: `http://${host}/api/ws` }]);
-    expect(after).toEqual({ meta: { token: "token-2" }, connections: 1 });
+    expect(after).toEqual({ meta: { user: "ada", token: "token-2" }, connections: 1 });
     expect(room.status).toBe("connected");
     room.close();
   });
@@ -153,7 +155,7 @@ describe("a direct caller's ws options", () => {
     const after = await refreshRoundTrip();
 
     expect(connected.map((c) => c.auth)).toEqual([{ token: "direct-token" }]);
-    expect(after).toEqual({ meta: { token: "direct-token" }, connections: 1 });
+    expect(after).toEqual({ meta: { user: "ada", token: "direct-token" }, connections: 1 });
     room.close();
   });
 

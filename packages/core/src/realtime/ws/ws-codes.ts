@@ -2,7 +2,7 @@
  * The protocol's codes, by name: what a close carries, and what an
  * `auth_error`, a `disconnect` or an `error` frame names. The wire carries
  * the numbers; the server, a mock of it and the client name them from
- * here. Those of 4400 and up follow the HTTP statuses of the same meaning.
+ * here. Those of 4200 and up follow the HTTP statuses of the same meaning.
  */
 export const WS_CODE = {
   /** Closed by the application with no code of its own, or by the client itself */
@@ -27,6 +27,12 @@ export const WS_CODE = {
   APPLICATION_FIRST: 4000,
   /** The last of them */
   APPLICATION_LAST: 4099,
+  /**
+   * Credentials renewed on the connection named another user: the client
+   * connects again, as HTTP's 205 resets a view, and its subscriptions are
+   * made anew as that user
+   */
+  IDENTITY_CHANGED: 4205,
   /** A frame the protocol does not take: malformed, missing what it needs, or sent where none is heard */
   BAD_REQUEST: 4400,
   /** Credentials refused, expired, or not renewed in time */

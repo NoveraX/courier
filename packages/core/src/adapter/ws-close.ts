@@ -45,6 +45,8 @@ export type SessionClose =
       readonly id?: string | undefined;
     }
   | { readonly kind: "reauth-timeout" }
+  /** Its renewed credentials named another user: the client connects again as that one */
+  | { readonly kind: "identity-changed" }
   | { readonly kind: "heartbeat-timeout" }
   | { readonly kind: "slow-consumer" }
   | { readonly kind: "internal" }
@@ -130,6 +132,8 @@ export function closeOf(why: SessionClose): CloseFrame {
       return refused(why.failure, "Credentials rejected");
     case "reauth-timeout":
       return { code: WS_CODE.UNAUTHORIZED, reason: "Credentials not renewed in time" };
+    case "identity-changed":
+      return { code: WS_CODE.IDENTITY_CHANGED, reason: "Signed in as another user" };
     case "heartbeat-timeout":
       return { code: WS_CODE.TIMEOUT, reason: "Heartbeat timeout" };
     case "slow-consumer":

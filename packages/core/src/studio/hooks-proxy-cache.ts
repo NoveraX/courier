@@ -71,8 +71,9 @@ export interface ProxyHooks {
  *  - `"gone"` — the API answered a 404 or a 410: the resource is no more.
  *  - `"outdated"` — the API answered with a success the cache cannot keep:
  *    what it kept is older than what the caller saw.
+ *  - `"cleared"` — the application cleared it, with the cache's `clear`.
  */
-export type CacheInvalidateReason = "unreadable" | "gone" | "outdated";
+export type CacheInvalidateReason = "unreadable" | "gone" | "outdated" | "cleared";
 
 /** Response cache hit/miss/store/invalidate instrumentation */
 export interface CacheHooks {

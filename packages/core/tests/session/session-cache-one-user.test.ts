@@ -6,7 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { CacheScope } from "../../src/middleware/cache";
+import type { CacheScope } from "../../src/middleware/cache-types";
 
 const fetchSpy = vi.fn();
 let jar: string[] = [];

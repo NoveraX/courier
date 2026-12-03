@@ -16,7 +16,7 @@ CacheHooks.onCacheHit: onCacheHit?: ((event: { age: number; key: string; request
 CacheHooks.onCacheInvalidate: onCacheInvalidate?: ((event: { key: string; reason: CacheInvalidateReason; timestamp: number; }) => void) | undefined;
 CacheHooks.onCacheMiss: onCacheMiss?: ((event: { key: string; requestId: string; timestamp: number; }) => void) | undefined;
 CacheHooks.onCacheStore: onCacheStore?: ((event: { key: string; requestId: string; timestamp: number; ttl: number; }) => void) | undefined;
-CacheInvalidateReason: export type CacheInvalidateReason = "unreadable" | "gone" | "outdated";
+CacheInvalidateReason: export type CacheInvalidateReason = "unreadable" | "gone" | "outdated" | "cleared";
 CallAnswer: interface CallAnswer
 CallAnswer.data: data: unknown;
 CallAnswer.headers: headers: Headers;

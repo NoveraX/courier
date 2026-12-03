@@ -166,6 +166,8 @@ cacheMiddleware({
 })
 ```
 
+Its `clear` deletes what it keeps — every record, a partition's, or those a test picks by their key — as a sign-out does: see [Clearing what is kept](/docs/middleware/built-in#clearing-what-is-kept).
+
 ## Composing middleware
 
 Use `composeMiddleware` to combine multiple middleware into a single wrap handler, and `defineMiddleware` to make that one middleware. This is useful when you want to create reusable middleware stacks:

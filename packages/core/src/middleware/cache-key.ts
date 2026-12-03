@@ -1,7 +1,7 @@
 import { createLogger } from "../logger";
 import { isPlainRecord } from "../utils/is-plain-record";
 import { sha256Hex } from "../utils/sha256-hex";
-import type { CacheScope } from "./cache";
+import type { CacheScope } from "./cache-types";
 import type { MiddlewareContext } from "./types";
 
 const log = createLogger("Middleware");

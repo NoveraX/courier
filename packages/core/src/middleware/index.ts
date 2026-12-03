@@ -8,9 +8,10 @@ export {
   rateLimitMiddleware,
   retryMiddleware,
 } from "./builtin";
-export type { CacheOptions, CacheScope } from "./cache";
+export type { CacheKey } from "./cache-clear";
 export type { CacheRecord } from "./cache-record";
 export type { CacheStore, MemoryCacheStore, MemoryCacheStoreOptions } from "./cache-store";
+export type { CacheMiddleware, CacheOptions, CacheScope } from "./cache-types";
 export { composeMiddleware } from "./compose";
 export { defineMiddleware } from "./define";
 export type {

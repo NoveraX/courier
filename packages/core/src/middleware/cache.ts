@@ -5,6 +5,7 @@ import type { CacheInvalidateReason } from "../studio/hooks-proxy-cache";
 import { answersOf, type CallAnswers } from "../utils/call-answers";
 import { isStorable } from "./cache-answer";
 import { bodyOf } from "./cache-body";
+import { clearStore, type Flight, land, takeOff } from "./cache-clear";
 import { fetchingMiss, type MissesInFlight, waitForMiss } from "./cache-in-flight";
 import { bodyFor, forget, keptRecord } from "./cache-kept";
 import { cacheKey, credentialHeaders } from "./cache-key";
@@ -12,58 +13,11 @@ import { cacheSettingsOf } from "./cache-options";
 import { answerFor, type CacheRecord, recordOf } from "./cache-record";
 import { nameOf, sentAsKeyed, sentWith, warnSessionInPublic } from "./cache-said";
 import { aged, failureName, isGone, mayStandIn } from "./cache-stale";
-import { type CacheStore, readFrom, writeTo } from "./cache-store";
-import { defineMiddleware } from "./define";
-import type { Middleware, MiddlewareContext, MiddlewareResponse } from "./types";
+import { deleteFrom, readFrom, writeTo } from "./cache-store";
+import type { CacheMiddleware, CacheOptions } from "./cache-types";
+import type { MiddlewareContext, MiddlewareResponse } from "./types";
 
 const log = createLogger("Middleware");
-
-/**
- * How responses are partitioned between callers.
- *
- * There is deliberately no default. A cache keyed only on the endpoint and its
- * variables hands one caller's authenticated response to the next one, and a
- * shape that does that by omission is the wrong shape.
- *
- *  - `"public"` — the response is the same whoever asks, so one copy serves
- *    everyone. Say this only when it is true. A call that carries the user's
- *    session — its API's `session` — is never answered from it.
- *  - `"session"` — one partition per set of credentials the call sends, its
- *    `Cookie` and `Authorization`, kept as their SHA-256 digest; calls that
- *    send none share one. Without the API's `session` they are read at the
- *    cache's place in the chain, so it goes after the middleware that adds
- *    them. Placed before, it sees none: it keeps no answer sent with others,
- *    but answers a signed-in user's call with what a guest's call fetched.
- *  - a function — returns the part of the key that identifies the caller.
- *    Read `ctx.request`, not `ctx.headers`: the latter has already been
- *    narrowed to what the allowlist forwards upstream.
- */
-export type CacheScope = "public" | "session" | ((ctx: MiddlewareContext) => string);
-
-export interface CacheOptions {
-  /** How responses are partitioned between callers. */
-  scope: CacheScope;
-  /**
-   * How long an answer is given without asking the API, in milliseconds
-   * (default: 60000). `0` asks the API on every call: the answer is kept for
-   * `staleIfError` alone, which it then needs.
-   */
-  ttl?: number | undefined;
-  /**
-   * How long past its `ttl` an answer may stand in for one the API failed to
-   * give, in milliseconds (default: 0, never) — RFC 5861's `stale-if-error`:
-   * no answer, none in time, a 500, 502, 503 or 504, or a success whose body
-   * could not be read, once the call's whole chain, its retries among it, has
-   * failed. A record is kept for `ttl` and `staleIfError` together.
-   */
-  staleIfError?: number | undefined;
-  /**
-   * Where the records are kept, each method answering at once or with a
-   * promise: a store on disk, a `Map` (default: `memoryCacheStore()`, of
-   * this middleware alone, holding 1000 records)
-   */
-  storage?: CacheStore | undefined;
-}
 
 /* A call the cache serves, as what it keeps of the call and what stands in for it need it. */
 interface Served {
@@ -100,8 +54,12 @@ interface Served {
  * and the log told why. A 404 or a 410 deletes what was kept, as does a
  * success the cache cannot keep; any other failure is the caller's to see.
  *
+ * Its `clear` deletes what its store keeps: every record, a partition's, or
+ * those a test picks by what their key names — what a sign-out deletes —
+ * and a call under way keeps nothing it brings back for a record cleared.
+ *
  * @param options - Partitioning, lifetime and store for the cache
- * @returns The middleware, to place on a source or an endpoint
+ * @returns The middleware, to place on a source or an endpoint, with `clear`
  * @throws {ConfigurationError} `CACHE_OPTIONS_INVALID`, for options it cannot work with
  *
  * @example
@@ -119,16 +77,20 @@ interface Served {
  *
  * // Fresh for 30 seconds; the last answer, for a day, while the API cannot give one
  * cacheMiddleware({ scope: "session", ttl: 30_000, staleIfError: 86_400_000 });
+ *
+ * // One partition per user, deleted as they sign out
+ * const personal = cacheMiddleware({ scope: () => account.id ?? "guest" });
+ * await personal.clear(signingOut.id);
  * ```
  */
-export function cacheMiddleware(options: CacheOptions): Middleware {
+export function cacheMiddleware(options: CacheOptions): CacheMiddleware {
   const { scope, ttl, staleIfError, storage } = cacheSettingsOf(options);
   const inFlight: MissesInFlight = new Map();
   /* The calls this cache stands in for: once a call, though a retry runs the cache again. */
   const standing = new WeakSet<CallAnswers>();
 
   // Wraps because it may short-circuit (cache hit) or store (post-fetch)
-  return defineMiddleware("cache", "wrap", async (ctx, next) => {
+  const handler: CacheMiddleware["handler"] = async (ctx, next) => {
     if (!isCacheable(ctx)) return next();
     if (scope === "public" && ctx.carriesSession) {
       warnSessionInPublic(ctx);
@@ -172,25 +134,29 @@ export function cacheMiddleware(options: CacheOptions): Middleware {
         answers.standIns.push((failure) => standIn(served, failure));
       }
     }
+    const flight = takeOff(storage, key);
     const answered = next();
     /* Never fails: a failed call is answered by its own failure, once what it changed is kept. */
     const stored = answered
       .then(
-        (response) => keep(served, response),
+        (response) => keep(served, flight, response),
         (failure: unknown) => gone(served, failure instanceof HTTPError ? failure.status : 0),
       )
       .catch((error: unknown) => void log.debug("A cache could not keep an answer", error));
     if (pending === undefined) fetchingMiss(inFlight, key, stored);
     const record = await stored;
+    land(storage, flight);
     const response = await answered;
     if (record) studioHooksHere().onCacheStore?.({ requestId, key, ttl, timestamp: Date.now() });
 
     return response;
-  });
+  };
+  return { name: "cache", phase: "wrap", handler, clear: (which) => clearStore(storage, which) };
 
   /* The record kept of an answer, once the store kept it; nothing for one it may not keep. */
   async function keep(
     served: Served,
+    flight: Flight,
     response: MiddlewareResponse,
   ): Promise<CacheRecord | undefined> {
     const { ctx, key, keyedBy } = served;
@@ -201,8 +167,11 @@ export function cacheMiddleware(options: CacheOptions): Middleware {
     /* The API answered since: what was kept is older than what the caller saw, and stands in for
        nothing after it. */
     if (kept === undefined) return forgetKept(key, "outdated");
+    if (flight.cleared) return undefined;
     const record = recordOf(response, kept, Date.now(), ttl + staleIfError);
-    return (await writeTo(storage, key, record)) ? record : undefined;
+    if (!(await writeTo(storage, key, record))) return undefined;
+    /* Cleared as it was written: the clear may have listed the store before the record was in it. */
+    return flight.cleared ? void (await deleteFrom(storage, key)) : record;
   }
 
   /* A resource the API says is gone: what was kept of it is no answer to stand in with. */
@@ -220,12 +189,14 @@ export function cacheMiddleware(options: CacheOptions): Middleware {
   ): Promise<MiddlewareResponse | undefined> {
     const { ctx, key, keyedBy, answers } = served;
     if (!mayStandIn(failure) || !sentWith(ctx, keyedBy)) return undefined;
+    /* A record cleared as it is read is the user's who signed out: no stand-in for anyone. */
+    const flight = takeOff(storage, key);
     const record = await keptRecord(storage, key);
-    if (record === undefined || Date.now() - record.storedAt >= ttl + staleIfError)
-      return undefined;
-    const answer = await answerFor(record, answers);
+    const fresh = record && Date.now() - record.storedAt < ttl + staleIfError;
+    const answer = fresh ? await answerFor(record, answers) : undefined;
+    land(storage, flight);
     if (answer === "unreadable") await forget(storage, key, "unreadable");
-    if (typeof answer !== "object") return undefined;
+    if (typeof answer !== "object" || record === undefined || flight.cleared) return undefined;
     const age = Math.floor((Date.now() - record.storedAt) / 1000);
     log.info(
       `${nameOf(ctx)} failed with ${failureName(failure)}; its cache answered with what the API gave ${age}s ago`,

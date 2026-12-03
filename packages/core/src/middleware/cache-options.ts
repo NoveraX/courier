@@ -1,6 +1,6 @@
 import { ConfigurationError } from "../errors/configuration-error";
-import type { CacheOptions, CacheScope } from "./cache";
 import { type CacheStore, isCacheStore, memoryCacheStore } from "./cache-store";
+import type { CacheOptions, CacheScope } from "./cache-types";
 
 /** A cache's options, checked, with what it takes where none was given. */
 export interface CacheSettings {

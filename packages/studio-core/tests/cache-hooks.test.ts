@@ -52,7 +52,7 @@ describe("a cache hit, as the runtime reports it", () => {
 });
 
 describe("a record the cache deleted", () => {
-  it.each(["unreadable", "gone", "outdated"] as const)("names why: %s", (reason) => {
+  it.each(["unreadable", "gone", "outdated", "cleared"] as const)("names why: %s", (reason) => {
     const events = collect();
 
     studioHooks.onCacheInvalidate?.({ key: "k", reason, timestamp: 3 });

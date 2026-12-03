@@ -355,7 +355,10 @@ declare function cacheMiddleware(options: {
   staleIfError?: number
   /** Where the records are kept; each method may answer with a promise (default: memoryCacheStore()) */
   storage?: CacheStore
-}): Middleware
+}): Middleware & {
+  /** Delete what the store keeps: every record, a partition's, or those a test picks by their key */
+  clear(which?: string | ((key: CacheKey) => boolean)): Promise<void>
+}
 ```
 
 Caches successful responses (2xx status) of endpoints that read, each under its scope's partition, its endpoint and its variables. Non-2xx responses are never cached, nor the answers to a request the session makes for itself, such as the [double-submit token](/docs/server-side/session) a write asks for: it is made for the cookie its answer sets. A stream or a channel is not cached either: its middleware run as it opens, for the headers they add, and the cache passes it on to the middleware after it. Nor is a call that reads its answer as it comes, made `.with({ stream: true })`: it asks for the body unread, so it is sent, and nothing is kept of it.
@@ -472,14 +475,39 @@ const api = defineApi({
   ],
   groups: { /* ... */ },
 })
-
-// Invalidate the entire cache
-function invalidateCache() {
-  apiCache.clear()
-}
 ```
 
 A cache's options are checked as it is made: no scope, an option it does not have, a `ttl` or a `staleIfError` that is no finite number of milliseconds, a `ttl` of `0` without `staleIfError` — a cache that would give nothing it keeps — or a store without the four methods is a `ConfigurationError` whose `code` is `CACHE_OPTIONS_INVALID`. `maxEntries` is the store's in memory: give `storage: memoryCacheStore({ maxEntries })`.
+
+### Clearing what is kept
+
+The middleware `cacheMiddleware` returns has `clear`, which deletes what its store keeps: every record with no argument, a partition's by its name, or those a test picks by what their key names — the partition, the source, the group, the method and the variables. A partition a function names after the user, not their token, outlives a renewed token and a restart, and is the one a sign-out clears:
+
+```ts title="lib/sources.ts"
+import { cacheMiddleware, type CacheStore } from "@noverax/courier/middleware"
+
+declare const account: { userId: string | undefined }
+declare const onDisk: CacheStore
+
+export const personal = cacheMiddleware({
+  scope: () => account.userId ?? "guest", // one partition per user
+  ttl: 0,
+  staleIfError: 7 * 86_400_000,
+  storage: onDisk,
+})
+
+export async function signOut(userId: string) {
+  await personal.clear(userId) // the user's records, and nothing a call under way brings back
+}
+
+// Those of one API, or every record
+await personal.clear((key) => key.source === "billing")
+await personal.clear()
+```
+
+A call still under way for a record cleared keeps nothing it brings back, even one whose record a store on disk was writing as the clear began, and no failure after the clear is answered with a record it deleted: a sign-out leaves no answer of the user's behind. `clear` resolves once each record is deleted, and rejects with what the store failed with, listing its keys or deleting one, so the application may try again. A key no cache wrote is left alone, and a record another cache sharing the store kept is cleared too: records belong to the store, not to the cache that wrote them. Studio is told of each record cleared.
+
+A `"session"` partition is named by the credentials a call carries, so a renewed token or a new session starts another, and the old one's records stay until they expire; `clear((key) => key.partition.startsWith("session:"))` deletes them all.
 
 ---
 

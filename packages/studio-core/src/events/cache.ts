@@ -29,6 +29,6 @@ export interface CacheStoreEvent extends StudioEvent {
 export interface CacheInvalidateEvent extends StudioEvent {
   type: "cache:invalidate";
   key: string;
-  /** Why: `"unreadable"`, `"gone"` — a 404 or a 410 — or `"outdated"`. */
+  /** Why: `"unreadable"`, `"gone"` — a 404 or a 410 — `"outdated"` or `"cleared"`. */
   reason: string;
 }

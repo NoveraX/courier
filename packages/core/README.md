@@ -412,6 +412,7 @@ import {
   logMiddleware,         // Request/response logging
   rateLimitMiddleware,   // Client-side rate limiting
   cacheMiddleware,       // Response caching, in memory or a store of your own; the last answer when the API fails
+  keyValueCacheStore,    // A cache's records in AsyncStorage, expo-sqlite's kv-store or localStorage
 } from "@noverax/courier/middleware"
 ```
 

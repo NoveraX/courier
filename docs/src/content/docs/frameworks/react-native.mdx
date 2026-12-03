@@ -1,4 +1,4 @@
-export const metadata = { title: "React Native & Expo", description: "Courier in a React Native app: an absolute address, React Query hooks, streams through expo/fetch, channels, uploads from the device and cancellation, on Hermes.", mode: "direct", updated: "2026-11-29" }
+export const metadata = { title: "React Native & Expo", description: "Courier in a React Native app: an absolute address, React Query hooks, streams through expo/fetch, channels, uploads from the device, cancellation and the last answer kept on the device, on Hermes.", mode: "direct", updated: "2026-12-03" }
 
 A React Native app calls its API as a page does in direct mode: the typed client, the React Query hooks, server-sent events, WebSocket channels, uploads with their progress, and cancellation. Each is checked on Hermes, in an Expo SDK 58 app, by the example in [`examples/expo`](https://github.com/NoveraX/courier/tree/master/examples/expo).
 
@@ -236,6 +236,31 @@ await pending // rejects with an AbortError
 React Native's own `fetch` rejects a cancelled request with an `AbortError` of its own, and `expo/fetch` reports one as a fetch that failed. Either way the call rejects with Courier's `AbortError`, never with a network failure, even where the `AbortController` keeps no reason, as React Native's did up to 0.86 — Expo SDK 57's; where it keeps one, as 0.88's does, that reason is the error's `cause`. A call whose `timeout` runs out rejects with a `TimeoutError`, though React Native's `fetch` reports it as an abort.
 
 Identical reads in flight together share one request in an app as everywhere, and `cancelPrevious` works as it does in a browser, since an app serves one user: a newer search cancels the one before it. See [Deduplication & Abort](/docs/advanced/abort).
+
+## The last answer, offline
+
+A cache with `staleIfError` answers a call the API failed — no network, a timeout, a `503` — with the last answer it kept, once every retry has failed too. Kept in expo-sqlite's kv-store, the answer outlives a restart; a partition named after the user keeps each user's answers apart, and a sign-out clears theirs:
+
+```ts title="src/cache.ts" side="page"
+import { cacheMiddleware, keyValueCacheStore } from "@noverax/courier/middleware"
+import Storage from "expo-sqlite/kv-store"
+
+declare const signedIn: { userId: string | undefined }
+
+// On the API: defineApi({ baseURL: API_URL, middleware: [kept], groups })
+export const kept = cacheMiddleware({
+  scope: () => signedIn.userId ?? "guest", // each user's answers apart
+  ttl: 0,                                  // every call asks the API...
+  staleIfError: 7 * 86_400_000,            // ...and gets the last answer, for a week, when it fails
+  storage: keyValueCacheStore(Storage),    // kept on the device, through a restart
+})
+
+export async function signOut(userId: string) {
+  await kept.clear(userId) // the user's answers, and none a call under way brings back
+}
+```
+
+An answer read from the device goes through the endpoint's schema as a fetched one does, so a `Date` the schema makes is a `Date`, and an app updated since reads it with its new schema: a record that schema refuses is deleted, and the call fails as the API did. React Query sees a success, so `data` is the answer and `isError` stays `false`; `client.raw` gives its `Age` header, the seconds since the API gave it, and Studio marks the request as served stale. AsyncStorage serves as well: `keyValueCacheStore(AsyncStorage)`. See [When the API fails](/docs/middleware/built-in#when-the-api-fails) and [Clearing what is kept](/docs/middleware/built-in#clearing-what-is-kept).
 
 ## Without Expo
 

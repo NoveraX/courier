@@ -477,6 +477,21 @@ const api = defineApi({
 })
 ```
 
+`keyValueCacheStore` keeps the records in a store of strings — AsyncStorage, expo-sqlite's kv-store, `localStorage` — each as JSON text under a prefix, `courier-cache:` unless you give another, so what a cache keeps outlives a restart. It lists its own keys, by `getAllKeys` or by `length` and `key`, and leaves the store's others alone. What no call reads again would stay for good, so once, after its first write, it sweeps the records past their time in the background; its `sweep()` does so whenever you call it, and says how many it deleted:
+
+```ts title="lib/sources.ts"
+import { cacheMiddleware, keyValueCacheStore } from "@noverax/courier/middleware"
+
+cacheMiddleware({
+  scope: "public",
+  ttl: 0,
+  staleIfError: 86_400_000,
+  storage: keyValueCacheStore(localStorage, { prefix: "books:" }),
+})
+```
+
+See [React Native](/docs/frameworks/react-native#the-last-answer-offline) for an app's.
+
 A cache's options are checked as it is made: no scope, an option it does not have, a `ttl` or a `staleIfError` that is no finite number of milliseconds, a `ttl` of `0` without `staleIfError` — a cache that would give nothing it keeps — or a store without the four methods is a `ConfigurationError` whose `code` is `CACHE_OPTIONS_INVALID`. `maxEntries` is the store's in memory: give `storage: memoryCacheStore({ maxEntries })`.
 
 ### Clearing what is kept

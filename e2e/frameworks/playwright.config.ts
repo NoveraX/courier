@@ -44,6 +44,8 @@ export default defineConfig({
   reporter: process.env.CI
     ? [
         ["github"],
+        /* What each page measured at start, as a notice on the run, past its budgets or not. */
+        ["./support/measures-reporter.ts"],
         [
           "html",
           {

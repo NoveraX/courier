@@ -109,6 +109,7 @@
       "includes": [
         "e2e/frameworks/apps/**",
         "e2e/frameworks/support/global-setup.ts",
+        "e2e/frameworks/support/measures-reporter.ts",
         "e2e/quickstart/support/global-setup.ts"
       ],
       "linter": {

@@ -11,7 +11,9 @@
  * Only Courier's code counts, read through the build's source maps: React
  * and React Query are the application's own, as `check:browser` leaves
  * them out. A page past both of its budgets fails on each, with the bytes it
- * measured against each.
+ * measured against each. What each page measured, past its budgets or
+ * within them, is a notice on the run, so a budget comes down by its rule
+ * from what CI measured as it goes up by it.
  */
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -19,6 +21,7 @@ import { expect, test } from "@playwright/test";
 import { type MeasuredTarget, SCENARIOS } from "../../../scripts/browser-bundles/scenarios.mjs";
 import { browsers } from "../../support/browsers";
 import { courierShare } from "../support/courier-share";
+import { MEASURED } from "../support/measures-reporter";
 import { BUILDS } from "../support/prepare";
 import { pageOf } from "../support/scenario-pages";
 import { targetOf } from "../support/targets";
@@ -62,8 +65,8 @@ for (const scenario of SCENARIOS) {
     );
     const [budget, budgetGzipped] = scenario.budget[id];
     test.info().annotations.push({
-      type: id,
-      description: `${bundle} of next@${release}: ${(bytes / KIB).toFixed(1)} KiB, ${(gzipped / KIB).toFixed(1)} KiB gzipped at start (budget ${budget}, ${budgetGzipped})`,
+      type: MEASURED,
+      description: `${bundle} of next@${release}: ${(bytes / KIB).toFixed(1)} KiB, ${(gzipped / KIB).toFixed(1)} KiB gzipped at start — ${bytes} and ${gzipped} bytes (budget ${budget}, ${budgetGzipped})`,
     });
 
     /* Each held on its own, so a page past both budgets says what it measured against each: a

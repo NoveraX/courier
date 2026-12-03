@@ -63,10 +63,31 @@ export interface ProxyHooks {
     | undefined;
 }
 
+/**
+ * Why a cache deleted a record before its time ran out:
+ *
+ *  - `"unreadable"` — no answer could be made of it: what an older version
+ *    wrote, a body that is no JSON, or one the endpoint's schema refuses now.
+ *  - `"gone"` — the API answered a 404 or a 410: the resource is no more.
+ *  - `"outdated"` — the API answered with a success the cache cannot keep:
+ *    what it kept is older than what the caller saw.
+ */
+export type CacheInvalidateReason = "unreadable" | "gone" | "outdated";
+
 /** Response cache hit/miss/store/invalidate instrumentation */
 export interface CacheHooks {
+  /**
+   * An answer given from the cache, `age` milliseconds after the API gave it:
+   * fresh, or — `stale` — standing in for one the API failed to give.
+   */
   onCacheHit?:
-    | ((event: { requestId: string; key: string; age: number; timestamp: number }) => void)
+    | ((event: {
+        requestId: string;
+        key: string;
+        age: number;
+        stale: boolean;
+        timestamp: number;
+      }) => void)
     | undefined;
 
   onCacheMiss?:
@@ -77,13 +98,9 @@ export interface CacheHooks {
     | ((event: { requestId: string; key: string; ttl: number; timestamp: number }) => void)
     | undefined;
 
-  /**
-   * A record deleted before its time ran out: `"unreadable"`, one no answer
-   * could be made of — what an older version wrote, a body that is no JSON,
-   * or one the endpoint's schema refuses now.
-   */
+  /** A record deleted before its time ran out, and why. */
   onCacheInvalidate?:
-    | ((event: { key: string; reason: "unreadable"; timestamp: number }) => void)
+    | ((event: { key: string; reason: CacheInvalidateReason; timestamp: number }) => void)
     | undefined;
 }
 

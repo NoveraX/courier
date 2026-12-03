@@ -6,12 +6,16 @@ import { type CacheStore, isCacheStore, memoryCacheStore } from "./cache-store";
 export interface CacheSettings {
   readonly scope: CacheScope;
   readonly ttl: number;
+  readonly staleIfError: number;
   readonly storage: CacheStore;
 }
 
 const DEFAULT_TTL_MS = 60_000;
 
 const NEEDS_SCOPE = `A cache needs a scope: "public", "session" or a function naming the caller`;
+
+const KEEPS_NOTHING =
+  "A cache with ttl 0 gives nothing it keeps: give it staleIfError, for the answers it keeps to stand in when the API fails, or leave it out";
 
 /* A number of milliseconds a record keeps: an endless one would be written as null, then lost. */
 const isLifetime = (value: unknown): boolean =>
@@ -21,21 +25,23 @@ const isLifetime = (value: unknown): boolean =>
 const CHECKS: Readonly<Record<keyof CacheOptions, (value: unknown) => boolean>> = {
   scope: (value) => value === "public" || value === "session" || typeof value === "function",
   ttl: isLifetime,
+  staleIfError: isLifetime,
   storage: isCacheStore,
 };
 
 /**
  * Refuse a cache that cannot work as written as it is made, where
  * `cacheMiddleware` is called: no scope, an option it does not have, a
- * lifetime that is no finite number of milliseconds, or a store without
- * the methods a store has.
+ * lifetime that is no finite number of milliseconds, a store without the
+ * methods a store has, or a `ttl` of 0 with no `staleIfError`, which keeps
+ * answers it never gives.
  *
  * @param options - The cache's options
  * @returns Them, checked, with the defaults where none was given
  * @throws {ConfigurationError} `CACHE_OPTIONS_INVALID`, naming what is wrong
  * @example
  * ```ts
- * const { scope, ttl, storage } = cacheSettingsOf({ scope: "public" });
+ * const { scope, ttl, staleIfError, storage } = cacheSettingsOf({ scope: "public" });
  * ```
  */
 export function cacheSettingsOf(options: CacheOptions): CacheSettings {
@@ -49,9 +55,13 @@ export function cacheSettingsOf(options: CacheOptions): CacheSettings {
     throw invalid(refusal(key, value, check !== undefined));
   }
   if (options.scope === undefined) throw invalid(NEEDS_SCOPE);
+  const ttl = options.ttl ?? DEFAULT_TTL_MS;
+  const staleIfError = options.staleIfError ?? 0;
+  if (ttl === 0 && staleIfError === 0) throw invalid(KEEPS_NOTHING);
   return {
     scope: options.scope,
-    ttl: options.ttl ?? DEFAULT_TTL_MS,
+    ttl,
+    staleIfError,
     storage: options.storage ?? memoryCacheStore(),
   };
 }

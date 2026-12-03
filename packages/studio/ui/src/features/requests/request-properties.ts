@@ -22,6 +22,7 @@ export interface PropertyContext {
 function operationOf(r: RequestEntry): string {
   const type = r.type === "mutation" ? "Mutation" : "Query";
   if (!r.cache) return type;
+  if (r.cache.stale) return `${type} · served from the cache, the API having failed`;
   return `${type} · ${r.cache.hit ? "served from the cache" : "not in the cache"}`;
 }
 

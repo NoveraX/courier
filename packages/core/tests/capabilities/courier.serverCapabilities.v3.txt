@@ -12,10 +12,11 @@ CacheConfig: interface CacheConfig
 CacheConfig.revalidate: revalidate?: number | undefined;
 CacheConfig.tags: tags?: string[] | undefined;
 CacheHooks: interface CacheHooks
-CacheHooks.onCacheHit: onCacheHit?: ((event: { age: number; key: string; requestId: string; timestamp: number; }) => void) | undefined;
-CacheHooks.onCacheInvalidate: onCacheInvalidate?: ((event: { key: string; reason: "unreadable"; timestamp: number; }) => void) | undefined;
+CacheHooks.onCacheHit: onCacheHit?: ((event: { age: number; key: string; requestId: string; stale: boolean; timestamp: number; }) => void) | undefined;
+CacheHooks.onCacheInvalidate: onCacheInvalidate?: ((event: { key: string; reason: CacheInvalidateReason; timestamp: number; }) => void) | undefined;
 CacheHooks.onCacheMiss: onCacheMiss?: ((event: { key: string; requestId: string; timestamp: number; }) => void) | undefined;
 CacheHooks.onCacheStore: onCacheStore?: ((event: { key: string; requestId: string; timestamp: number; ttl: number; }) => void) | undefined;
+CacheInvalidateReason: export type CacheInvalidateReason = "unreadable" | "gone" | "outdated";
 CallAnswer: interface CallAnswer
 CallAnswer.data: data: unknown;
 CallAnswer.headers: headers: Headers;

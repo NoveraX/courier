@@ -1,3 +1,4 @@
+import { HTTPError } from "../errors/http-error";
 import type { MiddlewareContext, MiddlewareResponse } from "../middleware/types";
 
 /**
@@ -15,7 +16,17 @@ export interface CallAnswers {
   keep?: ((data: unknown) => unknown) | undefined;
   /** An answer as it came, read as the endpoint reads one: its schema, then each `.map()` stage. */
   read(answer: MiddlewareResponse): Promise<MiddlewareResponse>;
+  /**
+   * What the middleware that keep answers would stand in with, should the
+   * call fail once its whole chain has: each is handed the failure, and
+   * gives an older answer, or nothing for a failure none may stand in for.
+   * Asked from the innermost out.
+   */
+  readonly standIns: StandIn[];
 }
+
+/** An older answer a middleware that keeps answers stands in with, for a failure it may stand in for. */
+export type StandIn = (failure: unknown) => Promise<MiddlewareResponse | undefined>;
 
 const lent = new WeakMap<MiddlewareContext, CallAnswers>();
 const made = new WeakMap<MiddlewareResponse, unknown>();
@@ -76,4 +87,40 @@ export function noteKept(answer: MiddlewareResponse, kept: unknown): void {
  */
 export function keptFor(answer: MiddlewareResponse): unknown {
   return made.get(answer);
+}
+
+/**
+ * A call's answer once its whole chain has run, a success — an error answer
+ * a middleware gave fails the call, as one the upstream gave does — or, when
+ * the call failed, what a middleware that keeps answers stands in with,
+ * asked from the innermost out. A stand-in that fails gives nothing, and a
+ * call whose caller stopped waiting is given none.
+ *
+ * @param answering - The chain's answer, as it settles
+ * @param answers - What the call lent its middleware
+ * @param signal - Fires when the caller stops waiting
+ * @returns The answer, or the one that stands in for it
+ * @throws The call's failure, when nothing stands in for it
+ * @example
+ * ```ts
+ * const result = await answerOrStandIn(composeMiddleware(chain)(ctx, execute), answers, ctx.signal);
+ * ```
+ */
+export async function answerOrStandIn(
+  answering: Promise<MiddlewareResponse>,
+  answers: CallAnswers,
+  signal: AbortSignal | undefined,
+): Promise<MiddlewareResponse> {
+  try {
+    const answer = await answering;
+    if (answer.status < 200 || answer.status > 299) throw new HTTPError(answer);
+    return answer;
+  } catch (failure) {
+    if (signal?.aborted) throw failure;
+    for (let at = answers.standIns.length - 1; at >= 0; at -= 1) {
+      const standIn = await answers.standIns[at]?.(failure).catch(() => undefined);
+      if (standIn) return standIn;
+    }
+    throw failure;
+  }
 }

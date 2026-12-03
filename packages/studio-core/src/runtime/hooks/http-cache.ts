@@ -25,6 +25,7 @@ export function wireCacheHooks(bus: EventBus, sessionId: string): void {
         requestId: e.requestId,
         key: e.key,
         age: e.age,
+        stale: e.stale,
       }),
     );
   };

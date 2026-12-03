@@ -7,7 +7,7 @@ import type { CallSession } from "../session/call-session";
 import { keepAnswerCookies } from "./answer-cookies";
 import { anySignal } from "./any-signal";
 import { applyCacheHeaders } from "./cache-headers";
-import { lendAnswers } from "./call-answers";
+import { answerOrStandIn, lendAnswers } from "./call-answers";
 import { handleExecuteError } from "./execute-error";
 import { executeInner, type InnerExecuteDeps } from "./execute-inner";
 import { buildResponse } from "./execute-response";
@@ -62,6 +62,7 @@ export async function runCall(call: PreparedCall): Promise<unknown> {
        what it fetched. */
     const answers = lendAnswers(ctx, {
       read: async (answer) => (await readAnswer(call.inner, answer)).response,
+      standIns: [],
     });
     /* Sent with the signal the middleware leave: a retry policy's deadline narrows it for the
        attempts it wraps, and the call's own signal holds whatever they left. */
@@ -78,14 +79,16 @@ export async function runCall(call: PreparedCall): Promise<unknown> {
     };
 
     const mt0 = studio.hasStudio ? performance.now() : 0;
-    const result = middlewares.length
-      ? await composeMiddleware(middlewares)(ctx, execute)
-      : await execute();
-    const tMiddlewareTotal = studio.hasStudio && middlewares.length ? performance.now() - mt0 : 0;
     /* An upstream's error answer reaches here thrown; one a middleware gave in the endpoint's
        place — a refusal, a maintenance 503 — fails the call the same way, so a direct caller's
-       promise rejects as a proxy caller's does, and Studio shows the refusal as a failure. */
-    if (result.status < 200 || result.status > 299) throw new HTTPError(result);
+       promise rejects as a proxy caller's does, and Studio shows the refusal as a failure. Once
+       the whole chain has failed, its retries among it, a cache's older answer may stand in. */
+    const result = await answerOrStandIn(
+      middlewares.length ? composeMiddleware(middlewares)(ctx, execute) : execute(),
+      answers,
+      ctx.signal,
+    );
+    const tMiddlewareTotal = studio.hasStudio && middlewares.length ? performance.now() - mt0 : 0;
 
     if (studio.hasStudio) {
       studio.report?.requestEnd(studio, result, ctx.headers, timing, tMiddlewareTotal, context);

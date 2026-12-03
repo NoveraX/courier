@@ -85,6 +85,10 @@ function cacheCheck(cache: NonNullable<RequestEntry["cache"]>): RequestCheck {
   if (!cache.hit)
     return { label: "Cache", detail: "Not in the cache; fetched", meta: "miss", state: "idle" };
   const age = cache.age === undefined ? "" : `, stored ${formatDuration(cache.age)} before`;
+  if (cache.stale) {
+    const detail = `The API failed; served from the cache${age}`;
+    return { label: "Cache", detail, meta: "stale", state: "warn" };
+  }
   return { label: "Cache", detail: `Served from the cache${age}`, meta: "hit", state: "ok" };
 }
 

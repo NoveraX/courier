@@ -80,8 +80,11 @@ export interface RequestEntry {
   sessionId: string;
   /** The runtime that made a proxied call — a page, or a process calling the proxy — when it said so. */
   callerRuntimeId?: string | undefined;
-  /** What the cache middleware did: answered from a stored response (`age` ms old), or missed. */
-  cache?: { hit: boolean; age?: number } | undefined;
+  /**
+   * What the cache middleware did: answered from a stored response (`age` ms
+   * old) — `stale`, standing in for one the API failed to give — or missed.
+   */
+  cache?: { hit: boolean; age?: number; stale?: true } | undefined;
   /** How much of the request's body has been sent, while a caller watches its upload */
   upload?: UploadState | undefined;
   // Stream (SSE/WS) fields

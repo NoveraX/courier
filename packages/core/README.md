@@ -411,7 +411,7 @@ import {
   authMiddleware,        // Token injection + refresh
   logMiddleware,         // Request/response logging
   rateLimitMiddleware,   // Client-side rate limiting
-  cacheMiddleware,       // Response caching, in memory or a store of your own
+  cacheMiddleware,       // Response caching, in memory or a store of your own; the last answer when the API fails
 } from "@noverax/courier/middleware"
 ```
 

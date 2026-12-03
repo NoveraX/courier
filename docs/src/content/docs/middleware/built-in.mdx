@@ -349,8 +349,10 @@ Keeps the answers of reads for a while, in memory or in a store of your own.
 declare function cacheMiddleware(options: {
   /** How responses are partitioned between callers: "public", "session", or a function naming the caller */
   scope: "public" | "session" | ((ctx: MiddlewareContext) => string)
-  /** How long an answer is kept and given, in milliseconds (default: 60000) */
+  /** How long an answer is given without asking the API, in milliseconds (default: 60000); 0 asks it every time */
   ttl?: number
+  /** How long past ttl the last answer stands in when the API fails, in milliseconds (default: 0, never) */
+  staleIfError?: number
   /** Where the records are kept; each method may answer with a promise (default: memoryCacheStore()) */
   storage?: CacheStore
 }): Middleware
@@ -368,7 +370,7 @@ const api = defineApi({
 })
 ```
 
-The cache keeps the endpoint's answer as it came, before its schema, and reads it again on every hit as the call reads what it fetched: through the endpoint's schema, then its `.map()` stages. So each caller gets data of its own, and editing a result never changes what the next caller gets; and the data is of the type the endpoint gives — a `Date` the schema makes is a `Date` again, read from a store on disk after a restart too. A newer version of your app reads what an older one kept with its own schema; a record that schema refuses is deleted, and the call goes on to the API.
+The cache keeps the endpoint's answer as it came, before its schema, and reads it again on every hit as the call reads what it fetched: through the endpoint's schema, then its `.map()` stages. So each caller gets data of its own, and editing a result never changes what the next caller gets; and the data is of the type the endpoint gives — a `Date` the schema makes is a `Date` again, read from a store on disk after a restart too. A newer version of your app reads what an older one kept with its own schema; a record that schema refuses is deleted, and the call goes on to the API. An answer the cache gives carries an `Age` header, the seconds since the API gave it, as an HTTP cache says it; the proxy passes it on to the browser.
 
 ```ts title="lib/sources.ts"
 import { z } from "zod"
@@ -402,6 +404,29 @@ An API with no `session` of its own sends the credentials its middleware adds, a
 
 In a browser or a React Native app, the platform sends the session's cookies itself, out of a script's reach. There, every call of an API with a `session` counts as carrying it, so a `"public"` cache keeps none of its answers, and `scope: "session"` partitions by what a script can read — a bearer token, the double-submit token an API renews with the session — and starts a new partition with every write made with the session, as it starts and once it is answered. A user who signs out and another who signs in on the same device, in the same tab or another, never share a cached answer, nor see one read while the sign-in was under way.
 
+### When the API fails
+
+With `staleIfError`, the last answer the cache kept stands in for one the API failed to give, for up to `staleIfError` milliseconds past its `ttl` — what RFC 5861 calls `stale-if-error`. A mobile app shows what it last read while the network is down; a server goes on answering while the API it calls restarts:
+
+```ts title="lib/sources.ts"
+// Fresh for 30 seconds; for a day after, the last answer whenever the API cannot give one
+cacheMiddleware({ scope: "session", ttl: 30_000, staleIfError: 86_400_000 })
+```
+
+With `ttl: 0`, every call asks the API, and what the cache kept is given only when the API fails: an app that must show the newest data it can reach, and the last data it read when it reaches none. Give it a store on disk, and the last answer outlives a restart too:
+
+```ts title="lib/sources.ts"
+import type { CacheStore } from "@noverax/courier/middleware"
+
+declare const onDisk: CacheStore // any store whose methods may answer with a promise
+
+cacheMiddleware({ scope: "session", ttl: 0, staleIfError: 7 * 86_400_000, storage: onDisk })
+```
+
+A failure the last answer stands in for is no answer — the network is down, the connection dropped — none in time, a `500`, `502`, `503` or `504`, the statuses the RFC names, or a success whose body could not be read, which a gateway would answer `502`. The cache stands in only once the call's whole chain has failed, a retry policy's attempts among it, wherever in the chain it sits — on the source, or on the endpoint with `.use()`, inside the source's retry policy — so an answer a retry gets wins over the record. The record is read as a hit is, through the endpoint's schema and `.map()` stages, and its `Age` header says how old it is; Studio marks the request as served stale, and the log says, at the `info` level [`COURIER_LOG_LEVEL`](/docs/deployment/overview) can leave out on a server, which endpoint failed, with what, and how old the answer that stood in is.
+
+What the caller is to mend is the caller's to see: a `400`, `401`, `403` or `429`, an answer the schema refuses, a call its caller stopped waiting for. A `404` or a `410` says the resource is gone, so the cache deletes what it kept of it, and no later failure gives it. A success the cache cannot keep, such as one that sets a cookie, deletes the record too: it is older than what the caller has already seen. As a hit is, the record is given only to a call sent with the credentials its partition is named by.
+
 ### Where answers are kept
 
 Each answer is kept as a record that JSON writes and reads back whole, so a store on disk keeps it as text:
@@ -413,7 +438,7 @@ interface CacheRecord {
   body: string                              // the endpoint's answer as JSON text, before its schema
   given?: true                              // an answer a middleware after the cache gave, given as it is
   storedAt: number                          // when it came, in ms since the epoch
-  expiresAt: number                         // when a store may delete it
+  expiresAt: number                         // when a store may delete it: ttl and staleIfError after storedAt
 }
 ```
 
@@ -454,7 +479,7 @@ function invalidateCache() {
 }
 ```
 
-A cache's options are checked as it is made: no scope, an option it does not have, a `ttl` that is no finite number of milliseconds or a store without the four methods is a `ConfigurationError` whose `code` is `CACHE_OPTIONS_INVALID`. `maxEntries` is the store's in memory: give `storage: memoryCacheStore({ maxEntries })`.
+A cache's options are checked as it is made: no scope, an option it does not have, a `ttl` or a `staleIfError` that is no finite number of milliseconds, a `ttl` of `0` without `staleIfError` — a cache that would give nothing it keeps — or a store without the four methods is a `ConfigurationError` whose `code` is `CACHE_OPTIONS_INVALID`. `maxEntries` is the store's in memory: give `storage: memoryCacheStore({ maxEntries })`.
 
 ---
 
@@ -522,7 +547,7 @@ const api = defineApi({
 })
 ```
 
-The cache comes after `authMiddleware`, since its partition is named by the token the call carries at the cache's place, and the rate limit after the cache, so that an answer the cache gives counts against no limit.
+The cache comes after `authMiddleware`, since its partition is named by the token the call carries at the cache's place, and the rate limit after the cache, so that an answer the cache gives counts against no limit. A cache with `staleIfError` stands in once the whole chain has failed, so the retry policy outside it runs every attempt first.
 
 ## Next Steps
 

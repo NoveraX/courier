@@ -160,7 +160,8 @@ import { cacheMiddleware, memoryCacheStore } from "@noverax/courier/middleware"
 
 cacheMiddleware({
   scope: "public",                                // Or (ctx) => a key naming the caller
-  ttl: 30_000,                                    // How long an answer is kept, in ms (default: 60000)
+  ttl: 30_000,                                    // How long an answer is given, in ms (default: 60000)
+  staleIfError: 86_400_000,                       // How long past ttl it stands in when the API fails (default: 0)
   storage: memoryCacheStore({ maxEntries: 200 }), // Or a Map, or a store on disk (default: 1000 in memory)
 })
 ```

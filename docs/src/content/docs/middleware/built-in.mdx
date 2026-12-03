@@ -1,4 +1,4 @@
-export const metadata = { title: "Built-in Middleware", description: "Reference for retry, auth, logging, rate limiting, caching and header-variable middleware shipped with Courier.", mode: "both", updated: "2026-11-16" }
+export const metadata = { title: "Built-in Middleware", description: "Reference for retry, auth, logging, rate limiting, caching and header-variable middleware shipped with Courier.", mode: "both", updated: "2026-12-03" }
 
 Courier ships six production-ready middleware functions. Import them from `@noverax/courier/middleware`:
 
@@ -358,7 +358,7 @@ declare function cacheMiddleware(options: {
 }): Middleware
 ```
 
-Caches successful responses (2xx status) of endpoints that read, keyed by the scope's partition, `source:group:method` and the variables. Non-2xx responses are never cached, nor the answers to a request the session makes for itself, such as the [double-submit token](/docs/server-side/session) a write asks for: it is made for the cookie its answer sets.
+Caches successful responses (2xx status) of endpoints that read, keyed by the scope's partition, `source:group:method` and the variables. Non-2xx responses are never cached, nor the answers to a request the session makes for itself, such as the [double-submit token](/docs/server-side/session) a write asks for: it is made for the cookie its answer sets. A stream or a channel is not cached either: its middleware run as it opens, for the headers they add, and the cache passes it on to the middleware after it.
 
 ```ts title="lib/sources.ts"
 const api = defineApi({

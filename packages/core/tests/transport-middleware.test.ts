@@ -9,6 +9,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { courier, defineApi, defineGroup } from "../src/define/index";
+import { cacheMiddleware } from "../src/middleware/index";
 import type { Middleware } from "../src/middleware/types";
 import { runTransportMiddleware } from "../src/utils/transport-middleware";
 
@@ -119,6 +120,25 @@ describe("runTransportMiddleware", () => {
     const { headers } = await run(sourcesWith({ endpointLevel: [stamper("x-scope", "read")] }));
 
     expect(headers.get("x-scope")).toBe("read");
+  });
+
+  it("runs the middleware after a cache on every opening, of which the cache keeps nothing", async () => {
+    let opened = 0;
+    const signingIn: Middleware = {
+      name: "signing-in",
+      phase: "before",
+      handler: (ctx) => {
+        opened += 1;
+        ctx.headers.set("authorization", `Bearer ${opened}`);
+      },
+    };
+    const sources = sourcesWith({ source: [cacheMiddleware({ scope: "public" }), signingIn] });
+
+    const first = await run(sources);
+    const second = await run(sources);
+
+    expect(first.headers.get("authorization")).toBe("Bearer 1");
+    expect(second.headers.get("authorization")).toBe("Bearer 2");
   });
 
   it("rejects when the chain outruns its deadline, naming the transport", async () => {

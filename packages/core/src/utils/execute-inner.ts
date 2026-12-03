@@ -6,11 +6,12 @@ import type { HttpClient } from "../http-client/index";
 import type { BoundMethodOptions, GroupOptions, HttpMethods } from "../http-client/types";
 import type { MiddlewareResponse } from "../middleware/types";
 import type { StudioHooks } from "../studio";
+import { type CallAnswers, noteKept } from "./call-answers";
 import type { TimingState } from "./execute-studio";
-import { validateResponse } from "./execute-validation";
 import { isHeaders } from "./helpers";
 import { isReadingMethod } from "./http-method";
 import { isError } from "./is-error";
+import { readAnswer } from "./read-answer";
 import type { SharingCall } from "./shared-answer";
 
 export type InnerExecuteDeps = {
@@ -28,6 +29,8 @@ export type InnerExecuteDeps = {
   dt: StudioHooks;
   /** Where the fetch's duration is kept, whether it answers or fails. */
   timing: TimingState;
+  /** What the call lends the middleware that keep its answers */
+  answers?: CallAnswers | undefined;
 };
 
 type InnerResult = {
@@ -92,32 +95,16 @@ export async function executeInner(deps: InnerExecuteDeps): Promise<InnerResult>
   });
 
   const headers = isHeaders(response.headers) ? response.headers : new Headers();
-  let data = response.data;
   const status = response?.status || 200;
-  let tRespValidation = 0;
-  reportAnswer(deps, status, data);
+  reportAnswer(deps, status, response.data);
 
-  /* A streamed answer is the upstream's bytes, not yet a value; the schema
-     describes the value the caller reads from them. */
-  if (deps.schema?.response && !deps.stream) {
-    const validationCtx = {
-      hasStudio: deps.hasStudio,
-      requestId: deps.requestId,
-      dt: deps.dt,
-    };
-    const result = await validateResponse(deps.schema.response, data, validationCtx);
-    data = result.validated;
-    tRespValidation = result.duration;
-  }
-  /* Then each stage `.map()` named, in turn, on what the schema checked. */
-  if (!deps.stream) {
-    for (const stage of deps.schema?.map ?? []) data = await stage(data, { status, headers });
-  }
-
-  return {
-    response: { status, data, headers },
-    tRespValidation,
-  };
+  /* A middleware that keeps answers is handed the endpoint's answer as it came: the schema and
+     the stages may change what they read. */
+  const keep = deps.answers?.keep;
+  const kept = keep?.(response.data);
+  const read = await readAnswer(deps, { status, data: response.data, headers }, deps);
+  if (keep) noteKept(read.response, kept);
+  return read;
 }
 
 /**

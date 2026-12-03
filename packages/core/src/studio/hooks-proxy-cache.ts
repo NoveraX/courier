@@ -79,7 +79,8 @@ export interface CacheHooks {
 
   /**
    * A record deleted before its time ran out: `"unreadable"`, one no answer
-   * could be made of — what an older version wrote.
+   * could be made of — what an older version wrote, a body that is no JSON,
+   * or one the endpoint's schema refuses now.
    */
   onCacheInvalidate?:
     | ((event: { key: string; reason: "unreadable"; timestamp: number }) => void)

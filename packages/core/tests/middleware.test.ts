@@ -725,6 +725,8 @@ describe("cacheMiddleware", () => {
 
     await handler(ctx, () => Promise.resolve(ok("data")));
 
-    expect([...storage.values()]).toEqual([expect.objectContaining({ status: 200, body: "data" })]);
+    expect([...storage.values()]).toEqual([
+      expect.objectContaining({ status: 200, body: '"data"', given: true }),
+    ]);
   });
 });

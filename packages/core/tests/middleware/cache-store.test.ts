@@ -100,7 +100,7 @@ describe("a cache whose store answers later", () => {
 });
 
 describe("a cache's record", () => {
-  it("is what JSON writes and reads back whole", async () => {
+  it("is what JSON writes and reads back whole, its body the data as JSON text", async () => {
     const storage = textStore();
     const handler = cacheMiddleware({ scope: "public", ttl: 30_000, storage })
       .handler as WrapHandler;
@@ -116,7 +116,9 @@ describe("a cache's record", () => {
         ["content-type", "application/json"],
         ["etag", '"v1"'],
       ],
-      body: { page: 1, titles: ["Moby-Dick"] },
+      /* A chain run by hand has no endpoint the answer came from: it is kept as it was given. */
+      body: '{"page":1,"titles":["Moby-Dick"]}',
+      given: true,
       storedAt: expect.any(Number),
       expiresAt: record.storedAt + 30_000,
     });
@@ -162,12 +164,32 @@ describe("a cache's record", () => {
       const second = await handler(contextFor(), api.next);
 
       expect(second.data).toEqual({ page: 2, titles: ["Moby-Dick"] });
-      expect([...storage.values()].map((record) => record.body)).toEqual([
+      expect([...storage.values()].map((record) => JSON.parse(record.body))).toEqual([
         { page: 2, titles: ["Moby-Dick"] },
       ]);
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("a record of the endpoint's answer as it came", () => {
+  it("is left for the calls that read it, when a chain run by hand finds it", async () => {
+    const now = Date.now();
+    const storage = new Map<string, CacheRecord>([
+      [
+        JSON.stringify(["public", "books", "shelf", "page", null]),
+        { status: 200, headers: [], body: '{"page":0}', storedAt: now, expiresAt: now + 60_000 },
+      ],
+    ]);
+    const dropped = vi.spyOn(storage, "delete");
+    const handler = cacheMiddleware({ scope: "public", storage }).handler as WrapHandler;
+    const api = counting();
+
+    const answer = await handler(contextFor(), api.next);
+
+    expect(answer.data).toEqual({ page: 1, titles: ["Moby-Dick"] });
+    expect(dropped).not.toHaveBeenCalled();
   });
 });
 
@@ -295,7 +317,7 @@ describe("the options a cache is made with", () => {
 });
 
 describe("memoryCacheStore", () => {
-  const recordOf = (body: unknown): CacheRecord => ({
+  const recordOf = (body: string): CacheRecord => ({
     status: 200,
     headers: [],
     body,

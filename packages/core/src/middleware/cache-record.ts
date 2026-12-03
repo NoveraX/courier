@@ -1,6 +1,5 @@
 import { createLogger } from "../logger";
-import { cloneData } from "../utils/clone-data";
-import { isError } from "../utils/is-error";
+import { type CallAnswers, noteKept } from "../utils/call-answers";
 import type { MiddlewareResponse } from "./types";
 
 const log = createLogger("Middleware");
@@ -14,7 +13,7 @@ const log = createLogger("Middleware");
  * const record: CacheRecord = {
  *   status: 200,
  *   headers: [["content-type", "application/json"]],
- *   body: { titles: ["Moby-Dick"] },
+ *   body: '{"title":"Moby-Dick","published":"1851-10-18"}',
  *   storedAt: 1_764_748_800_000,
  *   expiresAt: 1_764_748_860_000,
  * };
@@ -25,8 +24,18 @@ export interface CacheRecord {
   readonly status: number;
   /** Its headers, as pairs of a name and a value. */
   readonly headers: readonly (readonly [name: string, value: string])[];
-  /** Its body. */
-  readonly body?: unknown;
+  /**
+   * Its data as JSON text: the endpoint's answer as it came, before its
+   * schema, which each hit reads again through the endpoint's schema and
+   * `.map()` stages.
+   */
+  readonly body: string;
+  /**
+   * `true` for an answer a middleware after the cache gave in the
+   * endpoint's place: its body is the data as the caller got it, and a hit
+   * gives it as it is.
+   */
+  readonly given?: true | undefined;
   /** When it came, in milliseconds since the epoch: its age is counted from it. */
   readonly storedAt: number;
   /** When a store may delete it, in milliseconds since the epoch: no cache answers with it after. */
@@ -46,75 +55,87 @@ export interface CacheRecord {
  */
 export function isCacheRecord(value: unknown): value is CacheRecord {
   if (typeof value !== "object" || value === null) return false;
-  const { status, headers, storedAt, expiresAt } = value as Partial<CacheRecord>;
+  const { status, headers, body, given, storedAt, expiresAt } = value as Partial<CacheRecord>;
   return (
     Number.isInteger(status) &&
     Number(status) >= 200 &&
     Number(status) <= 299 &&
     Array.isArray(headers) &&
     headers.every(isHeaderPair) &&
+    typeof body === "string" &&
+    (given === undefined || given === true) &&
     Number.isFinite(storedAt) &&
     Number.isFinite(expiresAt)
   );
 }
 
 /**
- * The record a cache keeps of an answer: a copy of its body, so a caller
- * editing what it got edits nothing kept. Undefined when the body holds
- * something the structured clone algorithm refuses, such as a function:
- * such an answer is not kept.
+ * The record a cache keeps of an answer.
  *
  * @param response - The answer
+ * @param kept - Its data as JSON text, marked `given` for data a middleware gave
  * @param storedAt - When it came
  * @param lifetime - How long a store keeps it, in milliseconds
- * @returns The record, or `undefined`
+ * @returns The record
  * @example
  * ```ts
- * const record = recordOf(response, Date.now(), 60_000);
+ * const record = recordOf(response, { body: '{"id":1}' }, Date.now(), 60_000);
  * ```
  */
 export function recordOf(
   response: MiddlewareResponse,
+  kept: { readonly body: string; readonly given?: true | undefined },
   storedAt: number,
   lifetime: number,
-): CacheRecord | undefined {
-  try {
-    return {
-      status: response.status,
-      headers: [...new Headers(response.headers)],
-      body: cloneData(response.data),
-      storedAt,
-      expiresAt: storedAt + lifetime,
-    };
-  } catch (error) {
-    if (!(isError(error) && error.name === "DataCloneError")) throw error;
-    log.debug("Answer not cached: its data holds a value that cannot be copied", error);
-    return undefined;
-  }
+): CacheRecord {
+  return {
+    status: response.status,
+    headers: [...new Headers(response.headers)],
+    body: kept.body,
+    ...(kept.given && { given: true }),
+    storedAt,
+    expiresAt: storedAt + lifetime,
+  };
 }
 
 /**
- * An answer made of a record, of its own: a caller editing it edits nothing
- * kept. Undefined when the record holds headers no `Headers` takes or a body
- * that cannot be copied — what a store's own corruption leaves.
+ * The answer a record gives a call, of its own: its body parsed afresh, and
+ * read through the endpoint's schema and `.map()` stages — a body a
+ * middleware gave, as it is. `"unreadable"` for a record no answer can be
+ * made of: headers no `Headers` takes, a body that is no JSON — a store's
+ * corruption — or one the endpoint's schema refuses now. `undefined` for a
+ * body a chain no call runs cannot read, having no endpoint to read it with.
  *
  * @param record - The record
- * @returns The answer, or `undefined`
+ * @param answers - What the call lends its middleware
+ * @returns The answer, `"unreadable"` or `undefined`
  * @example
  * ```ts
- * const answer = answerOf(record);
+ * const hit = await answerFor(record, answersOf(ctx));
  * ```
  */
-export function answerOf(record: CacheRecord): MiddlewareResponse | undefined {
+export async function answerFor(
+  record: CacheRecord,
+  answers: CallAnswers | undefined,
+): Promise<MiddlewareResponse | "unreadable" | undefined> {
+  let answer: MiddlewareResponse;
   try {
-    return {
-      status: record.status,
-      headers: new Headers(record.headers as [string, string][]),
-      data: cloneData(record.body),
-    };
+    const headers = new Headers(record.headers as [string, string][]);
+    answer = { status: record.status, headers, data: JSON.parse(record.body) };
   } catch (error) {
     log.debug("A kept answer could not be read", error);
-    return undefined;
+    return "unreadable";
+  }
+  if (record.given) return answer;
+  if (answers === undefined) return undefined;
+  try {
+    const read = await answers.read(answer);
+    /* A cache further out keeps the body, as it would the endpoint's own answer. */
+    noteKept(read, { body: record.body });
+    return read;
+  } catch (error) {
+    log.debug("A kept answer is one its endpoint no longer reads", error);
+    return "unreadable";
   }
 }
 

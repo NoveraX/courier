@@ -1,10 +1,12 @@
 import { studioHooksHere } from "../capabilities/studio-hooks";
 import { createLogger } from "../logger";
+import { answersOf, keptFor } from "../utils/call-answers";
 import { isStorable } from "./cache-answer";
+import { bodyOf, isKeptBody, type KeptBody } from "./cache-body";
 import { fetchingMiss, type MissesInFlight, waitForMiss } from "./cache-in-flight";
 import { cacheKey, credentialHeaders } from "./cache-key";
 import { cacheSettingsOf } from "./cache-options";
-import { answerOf, type CacheRecord, isCacheRecord, recordOf } from "./cache-record";
+import { answerFor, type CacheRecord, isCacheRecord, recordOf } from "./cache-record";
 import { type CacheStore, deleteFrom, readFrom, writeTo } from "./cache-store";
 import { defineMiddleware } from "./define";
 import type { Middleware, MiddlewareContext, MiddlewareResponse } from "./types";
@@ -50,12 +52,16 @@ export interface CacheOptions {
  * Cache successful reads for a while.
  *
  * Each answer is kept as a record JSON writes and reads back whole — its
- * status, its headers and its body — in the store given, which may answer
- * later, as a store on disk does. Every caller receives a copy of its own,
- * made with `structuredClone`, so a caller editing what it got cannot change
- * what the next one gets. An answer holding a value that cannot be copied —
- * a function, say — is not cached. Class instances come back as plain
- * objects, as the structured clone algorithm makes them.
+ * status, its headers and its body, the endpoint's answer as it came, as
+ * JSON text — in the store given, which may answer later, as a store on
+ * disk does. Each hit reads the body again through the endpoint's schema
+ * and `.map()` stages, so every caller gets data of its own, of the type the
+ * endpoint gives: a `Date` the schema makes is a `Date` again, after a
+ * restart too, and a newer version reads what an older one kept with its own
+ * schema. A record the schema refuses is deleted, and the call goes on to the
+ * API. An answer JSON does not keep whole — bytes, a `Blob`, a `Date` a
+ * middleware after the cache put in — is not cached, and the log says so
+ * once.
  *
  * @param options - Partitioning, lifetime and store for the cache
  * @returns The middleware, to place on a source or an endpoint
@@ -98,31 +104,34 @@ export function cacheMiddleware(options: CacheOptions): Middleware {
       scope === "session" && ctx.sessionPartition === undefined
         ? credentialHeaders(ctx)
         : undefined;
+    /* How the endpoint reads an answer, and what its own came as: none for a chain run by hand. */
+    const answers = answersOf(ctx);
 
     /* Fresh for this cache's ttl, counted from when the answer came: a store another cache
        shares may hold it longer. */
     const kept = await keptRecord(storage, key);
     if (kept && Date.now() - kept.storedAt < ttl) {
-      const hit = answerOf(kept);
-      if (hit) {
+      const hit = await answerFor(kept, answers);
+      if (typeof hit === "object") {
         dt.onCacheHit?.({ requestId, key, age: Date.now() - kept.storedAt, timestamp: Date.now() });
         return hit;
       }
-      await forget(storage, key, "unreadable");
+      if (hit === "unreadable") await forget(storage, key, "unreadable");
     }
 
     /* A miss another call is fetching already is that call's answer, as a hit would be. Looking
        for one and recording this call's own happen with nothing awaited between them. */
     const pending = inFlight.get(key);
     const shared = pending && (await waitForMiss(pending, ctx.signal));
-    const sharedAnswer = shared && answerOf(shared);
-    if (shared && sharedAnswer) {
+    const sharedAnswer = shared && (await answerFor(shared, answers));
+    if (shared && typeof sharedAnswer === "object") {
       dt.onCacheHit?.({ requestId, key, age: Date.now() - shared.storedAt, timestamp: Date.now() });
       return sharedAnswer;
     }
 
     dt.onCacheMiss?.({ requestId, key, timestamp: Date.now() });
 
+    if (answers) answers.keep = bodyOf;
     const answered = next();
     const stored = answered.then((response) => keep(response, ctx, key, keyedBy));
     /* A failed call is answered by its rejection below; what it would have stored is nothing. */
@@ -142,10 +151,22 @@ export function cacheMiddleware(options: CacheOptions): Middleware {
     keyedBy: string | undefined,
   ): Promise<CacheRecord | undefined> {
     if (!isStorable(response) || !sentAsKeyed(ctx, keyedBy)) return undefined;
-    const record = recordOf(response, Date.now(), ttl);
-    if (record === undefined) return undefined;
+    /* The endpoint's answer as it came; one a middleware further in gave, as it was given. */
+    const came = keptFor(response);
+    const kept = isKeptBody(came) ? came : givenBody(response.data);
+    if ("refused" in kept) {
+      warnUnfaithful(ctx, kept.refused, isKeptBody(came));
+      return undefined;
+    }
+    const record = recordOf(response, kept, Date.now(), ttl);
     return (await writeTo(storage, key, record)) ? record : undefined;
   }
+}
+
+/* Data a middleware gave in the endpoint's place, kept as the caller got it. */
+function givenBody(data: unknown): KeptBody {
+  const kept = bodyOf(data);
+  return "body" in kept ? { body: kept.body, given: true } : kept;
 }
 
 /* The record a store keeps under a key while it holds: one past its expiresAt, or of no shape a
@@ -192,6 +213,14 @@ function sentAsKeyed(ctx: MiddlewareContext, keyedBy: string | undefined): boole
       `${name}'s answers are not cached: the call's credentials were set after its cache with scope "session" made its key. Place cacheMiddleware after the middleware that adds them, such as authMiddleware`,
   );
   return false;
+}
+
+function warnUnfaithful(ctx: MiddlewareContext, what: string, fromEndpoint: boolean): void {
+  warnOnce(ctx, "unfaithful", (name) =>
+    fromEndpoint
+      ? `${name}'s answers are not cached: the endpoint answers with a value JSON does not keep whole (${what}), and a cache keeps what JSON writes and reads back as it is`
+      : `${name}'s answers are not cached: a middleware after its cache answers with data JSON does not keep whole (${what}). Place cacheMiddleware after the middleware that changes the answer, so it keeps the endpoint's own`,
+  );
 }
 
 function warnSessionInPublic(ctx: MiddlewareContext): void {

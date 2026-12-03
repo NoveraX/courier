@@ -7,17 +7,19 @@ import type { CallSession } from "../session/call-session";
 import { keepAnswerCookies } from "./answer-cookies";
 import { anySignal } from "./any-signal";
 import { applyCacheHeaders } from "./cache-headers";
+import { lendAnswers } from "./call-answers";
 import { handleExecuteError } from "./execute-error";
 import { executeInner, type InnerExecuteDeps } from "./execute-inner";
 import { buildResponse } from "./execute-response";
 import type { StudioContext, TimingState } from "./execute-studio";
 import { validateVariables } from "./execute-validation";
 import { ownField } from "./own-field";
+import { readAnswer } from "./read-answer";
 
 /** A call ready to run: its endpoint, its middleware and how to answer it. */
 export interface PreparedCall {
   /** What the endpoint runs with, less what the middleware may still change. */
-  inner: Omit<InnerExecuteDeps, "middlewareHeaders" | "variables">;
+  inner: Omit<InnerExecuteDeps, "middlewareHeaders" | "variables" | "answers">;
   middlewareCtx: MiddlewareContext;
   middlewares: Middleware[];
   schema: SchemaMetadata | undefined;
@@ -56,11 +58,17 @@ export async function runCall(call: PreparedCall): Promise<unknown> {
       timing.tVarValidation = result.duration;
     }
 
+    /* Lent to the middleware that keep answers: a cache reads one it kept as the endpoint reads
+       what it fetched. */
+    const answers = lendAnswers(ctx, {
+      read: async (answer) => (await readAnswer(call.inner, answer)).response,
+    });
     /* Sent with the signal the middleware leave: a retry policy's deadline narrows it for the
        attempts it wraps, and the call's own signal holds whatever they left. */
     const execute = async () => {
       const innerResult = await executeInner({
         ...call.inner,
+        answers,
         baseOptions: withSignal(call.inner.baseOptions, ctx.signal),
         middlewareHeaders: ctx.headers,
         variables: ctx.variables,

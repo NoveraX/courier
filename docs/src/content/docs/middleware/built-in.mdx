@@ -368,7 +368,27 @@ const api = defineApi({
 })
 ```
 
-Every caller receives a copy of its own, made with `structuredClone`, so editing a result never changes what the next caller gets. An answer holding a value that cannot be copied, such as a function, is not cached; class instances come back as plain objects.
+The cache keeps the endpoint's answer as it came, before its schema, and reads it again on every hit as the call reads what it fetched: through the endpoint's schema, then its `.map()` stages. So each caller gets data of its own, and editing a result never changes what the next caller gets; and the data is of the type the endpoint gives — a `Date` the schema makes is a `Date` again, read from a store on disk after a restart too. A newer version of your app reads what an older one kept with its own schema; a record that schema refuses is deleted, and the call goes on to the API.
+
+```ts title="lib/sources.ts"
+import { z } from "zod"
+
+const { endpoint } = courier()
+
+const api = defineApi({
+  baseURL: "https://api.example.com",
+  middleware: [cacheMiddleware({ scope: "public", ttl: 30_000 })],
+  endpoints: {
+    // Kept as the API sent it: {"title":"Moby-Dick","published":"1851-10-18"}
+    // Given on each hit as the schema makes it: published is a Date
+    book: endpoint.get("book").response(
+      z.object({ title: z.string(), published: z.coerce.date() }),
+    ),
+  },
+})
+```
+
+An answer JSON does not keep whole — bytes, a `Blob`, a `FormData`, a `Date` an endpoint's function returns — is not cached, and the log names the endpoint once. A middleware placed after the cache that changes the answer, or gives one in the endpoint's place, has its answer kept as it gave it and given as it is, with no schema reading it again; one holding data JSON does not keep whole, such as a `Date` it adds, is not cached, and the log says to place the cache after that middleware, where it keeps the endpoint's own answer.
 
 Calls that miss together — a burst on an entry that is empty or has just expired — reach the API once: the first fetches, and the others wait for its answer and take a copy, as a hit would. One that stops waiting leaves at once while the others go on. When the first one's answer is not kept — an error, a `Set-Cookie` — each of the others makes its own call.
 
@@ -390,7 +410,8 @@ Each answer is kept as a record that JSON writes and reads back whole, so a stor
 interface CacheRecord {
   status: number                            // a success
   headers: [name: string, value: string][]  // as the answer came
-  body?: unknown
+  body: string                              // the endpoint's answer as JSON text, before its schema
+  given?: true                              // an answer a middleware after the cache gave, given as it is
   storedAt: number                          // when it came, in ms since the epoch
   expiresAt: number                         // when a store may delete it
 }
@@ -412,7 +433,7 @@ import { cacheMiddleware, memoryCacheStore } from "@noverax/courier/middleware"
 cacheMiddleware({ scope: "public", storage: memoryCacheStore({ maxEntries: 200 }) })
 ```
 
-Any store with `get`, `set`, `delete` and `keys` serves, each answering at once or with a promise: a `Map`, a Redis client behind four functions, a store on disk. The cache waits for a record to be written before the call is answered, so the next call finds it. A record past its `expiresAt` is never given, and is deleted as it is read; a store on disk is bounded so, each record deleted once it expires. What a store gives back that is no record — what an older version of Courier wrote — counts as none and is deleted. A store that fails fails no call: the cache misses, or keeps nothing, and says so in the log once.
+Any store with `get`, `set`, `delete` and `keys` serves, each answering at once or with a promise: a `Map`, a Redis client behind four functions, a store on disk. The cache waits for a record to be written before the call is answered, so the next call finds it. A record past its `expiresAt` is never given, and is deleted as it is read; a store on disk is bounded so, each record deleted once it expires. What a store gives back that is no record — what an older version of Courier wrote, a body that is no JSON — counts as none and is deleted. A store that fails fails no call: the cache misses, or keeps nothing, and says so in the log once.
 
 ```ts title="lib/sources.ts"
 import type { CacheRecord } from "@noverax/courier/middleware"

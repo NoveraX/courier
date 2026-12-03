@@ -99,7 +99,8 @@ export interface TopicConnection {
    * subscription with an `AuthError` (4401); on a handler without
    * `identity`, with a `ConfigurationError`. Where no handler admits a
    * connection — a mock, Studio running a channel in process — each one is a
-   * user of its own.
+   * user of its own. The server names a user's topic to send to with
+   * `connections.topicOf()`.
    */
   readonly identity: string;
 }

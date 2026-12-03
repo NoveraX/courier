@@ -35,6 +35,7 @@ export type {
   SSEConnectionInfo,
   SSEConnectionRegistry,
   SSELifecycleConfig,
+  TopicOfOptions,
   WebSocketLike,
   WSHandler,
   WSHandlerConfig,

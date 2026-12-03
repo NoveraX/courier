@@ -1,6 +1,7 @@
 import { createRefusalLog, type RefusalLog } from "../logger/refusal-log";
 import type { TopicLog } from "../realtime/adapters";
 import { readSelector } from "./connection-selector";
+import { servedSources } from "./served-sources";
 import {
   disconnectCommand,
   evictCommand,
@@ -18,12 +19,14 @@ import {
 import { createRegistryMembers } from "./ws-registry-members";
 import type {
   ConnectionInfo,
+  ConnectionRegistry,
   InternalConnectionRegistry,
   RegistryEntry,
 } from "./ws-registry-types";
 import { resumableFrom } from "./ws-resume-position";
 import { createTopicFanout } from "./ws-topic-fanout";
 import type { TopicHistory } from "./ws-topic-history";
+import { topicNamer } from "./ws-topic-of";
 import { createTopicSequences } from "./ws-topic-sequences";
 import type { ServerTopicManager } from "./ws-topics";
 
@@ -35,6 +38,8 @@ export interface RegistryOptions {
   log?: TopicLog | undefined;
   /** The handler's log of refusals, for a topic log that does not answer */
   refusals?: RefusalLog | undefined;
+  /** Names the topics of the channels the handler serves; by default, of the registered sources' */
+  topicOf?: ConnectionRegistry["topicOf"] | undefined;
 }
 
 /**
@@ -115,6 +120,7 @@ export function createConnectionRegistry(
     sendToConnection(connectionId, topic, data) {
       entries.get(connectionId)?.sendRaw({ type: "data", topic, payload: data });
     },
+    topicOf: options.topicOf ?? topicNamer(() => servedSources(undefined), undefined),
     async disconnect(selector, options) {
       runCommand(disconnectCommand(selector, options), registry);
     },

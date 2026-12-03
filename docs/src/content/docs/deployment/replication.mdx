@@ -494,6 +494,19 @@ export async function askForFreshTokens(connections: ConnectionRegistry, userId:
 }
 ```
 
+A channel keyed by its subscriber's user puts each of the user's connections on one [topic of their own](/docs/advanced/realtime#a-users-own-topic), and `connections.topicOf()` names it on any replica, whether or not it holds one of them: what `broadcastToTopic` sends there reaches them all, on every replica, numbered by the log and resumed from it as any topic's events are.
+
+```ts title="notify.ts" side="server"
+import type { ConnectionRegistry } from "@noverax/courier/server"
+
+export async function notifyEverywhere(connections: ConnectionRegistry, userId: string) {
+  const topic = await connections.topicOf("api.account.inbox", { identity: userId })
+  await connections.broadcastToTopic(topic, { text: "Your export is ready" })
+}
+```
+
+Data is not sent by a selector: a message sent to the connections a `{ meta }` selector names would come in no topic's sequence, so a client away when it was sent would never be sent it, and nothing would tell it so.
+
 `sseConnections.disconnect()` takes the same selectors, comparing what `onSSEConnect` returned, and ends the streams on every replica whose HTTP or SSE handler was given the same `pubsub`; the standalone server passes its own to both. A stream ended so says nothing of why, and its client reconnects as from a dropped one, so revoke the user's credentials too: `onSSEConnect` then refuses it. The SSE handlers' commands travel on a channel of their own, signed with the same `cluster.secret`.
 
 A selector is a connection id, `{ id }` with as many as 1000 of them, or `{ meta }` comparing up to 16 fields of what `onConnect` returned, each to a string, a number or a boolean. The metadata compared is a copy taken as `onConnect` returned it, renewed by each `onReauth`: a change made to `ctx.meta` after that is not seen, and `get()` and `list()` hand out copies of it too. A connection is reached from the moment `onConnect` returns, while it still waits for its place under `maxConnectionsPerKey`: `disconnect()` closes it before it is let in, and `requireAuth()` asks for its credentials as soon as it is. `count`, `get` and `list()` show the connections let in. Each replica finds the connections a selector names through an index of those fields, without a pass over every connection. One the handler cannot use — no id, a field compared to an object — rejects with a `TypeError` before anything is closed, and so does a code no socket can send. The call resolves once this replica's connections are closed and the adapter's publish of the command for the others has settled — with Redis, once Redis answered it, at once when it waits in the adapter's queue, and after the queue's `maxAgeMs`, 5 seconds, at the latest: see [the Pub/Sub adapter](/docs/deployment/redis#pubsub-adapter) — and it is not sent at all when every id it names is this replica's. The command goes before the broadcasts waiting with it, and none takes its place; still, a replica Redis cannot reach at that moment misses it, and the adapter drops one that waited longer than `maxAgeMs`, so revoke the user's credentials as well: a client that reconnects is then refused by `onConnect`. `count`, `get`, `list()` and `send()` stay with the replica that holds the connections.

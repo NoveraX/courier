@@ -1,7 +1,7 @@
 export const metadata = {
   title: "Standalone Server",
   description: "Run a dedicated Courier HTTP + WebSocket server with createCourierServer — health checks, CORS, graceful shutdown, and connection registries.",
-  updated: "2026-11-18",
+  updated: "2026-12-04",
 }
 
 ## Installation
@@ -229,10 +229,11 @@ await server.wsConnections.disconnect({ meta: { userId: "user-1" } }, { code: 40
 | `broadcast(data, exclude?)` | Broadcast to all |
 | `broadcastToTopic(topic, data, exclude?)` | Broadcast to topic subscribers |
 | `broadcastToBaseTopic(baseTopic, data, exclude?)` | Broadcast to the subscribers of every qualified topic of an endpoint, whatever their variables |
+| `topicOf(baseTopic, { identity?, variables? })` | The topic a channel's subscribers are on, for a user and its variables: a user's [own topic](/docs/advanced/realtime#a-users-own-topic), its variables checked against its schema |
 | `disconnect(selector, { code?, reason? })` | Close the connections a selector names: an id, `{ id: [...] }` or `{ meta: { ... } }` |
 | `requireAuth(selector, { timeoutMs? })` | Ask them for their credentials again, which `onReauth` checks |
 
-A topic names its endpoint, `source.group.method`, qualified by a key as canonical JSON: the channel's [`.topic()`](/docs/advanced/realtime#topics) key, or all of the variables its subscribers passed when it names none. `qualifyTopic("api.chat.room", { room: "a" })` from `@noverax/courier/realtime` gives `api.chat.room#{"room":"a"}`, the topic a channel handler reads as `ctx.topic`. Every distinct key is a topic of its own.
+A topic names its endpoint, `source.group.method`, qualified by a key as canonical JSON: the channel's [`.topic()`](/docs/advanced/realtime#topics) key, or all of the variables its subscribers passed when it names none. `qualifyTopic("api.chat.room", { room: "a" })` from `@noverax/courier/realtime` gives `api.chat.room#{"room":"a"}`, the topic a channel handler reads as `ctx.topic`. Every distinct key is a topic of its own. `await server.wsConnections.topicOf("api.chat.room", { variables: { room: "a" } })` names it as a subscribe does — the variables as the channel's schema makes them, the key as its `.topic()` reads them — and names a user's own topic, which no key built by hand can: `topicOf("api.account.inbox", { identity: userId })`.
 
 With a `pubsub` adapter configured, the three broadcasts reach the connections of every replica, the same as a channel handler's `ctx.broadcast`, and `disconnect` and `requireAuth` reach every replica's connections, as `sseConnections.disconnect` does its streams. `count`, `get`, `list` and `send` concern the connections of the replica you call them on.
 

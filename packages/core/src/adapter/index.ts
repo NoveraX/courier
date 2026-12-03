@@ -37,6 +37,7 @@ export type {
   DisconnectOptions,
   MetaValue,
   RequireAuthOptions,
+  TopicOfOptions,
 } from "./ws-registry-types";
 export type {
   ClusterOptions,

@@ -194,9 +194,10 @@ export interface WSHandlerConfig<TConnect extends ConnectResult = ConnectResult>
    * client retries.
    *
    * A channel's `.topic()` reads the user as `connection.identity`, for a
-   * topic of their own on every connection of theirs: HMAC-SHA-256 of who
-   * they are, in hex, never the user — under `cluster.secret`, or under a
-   * key the handler draws as it is made when it has none. With a `pubsub`,
+   * topic of their own on every connection of theirs, which
+   * `connections.topicOf()` names to send to: HMAC-SHA-256 of who they are,
+   * in hex, never the user — under `cluster.secret`, or under a key the
+   * handler draws as it is made when it has none. With a `pubsub`,
    * every replica must key a user alike: a handler with `identity` and no
    * `cluster.secret` is refused (`IDENTITY_SECRET_REQUIRED`).
    */

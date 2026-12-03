@@ -169,7 +169,7 @@ On one connection, subscriptions whose key is equal are one subscription. Channe
 `.topic()` is named before `.implement()`. A channel another process serves has its topics decided there, so naming it before `.connect()` or `.via()` throws `ConfigurationError("TOPIC_ON_REMOTE_CHANNEL")`.
 
 <Callout variant="info" title="How a topic reads">
-  The key is canonical JSON — `api.chat.room#{"room":"r1"}` — so every distinct key is a topic of its own. `qualifyTopic` from `@noverax/courier/realtime` builds a topic for `broadcastToTopic` on the server's connection registry.
+  The key is canonical JSON — `api.chat.room#{"room":"r1"}` — so every distinct key is a topic of its own. `connections.topicOf()` on the server's connection registry names the topic a channel's subscribers are on, for `broadcastToTopic`: it checks the variables against the channel's schema and keys the topic as its `.topic()` does, a user's own among them. `qualifyTopic` from `@noverax/courier/realtime` builds one from a key as it is.
 </Callout>
 
 ### A user's own topic
@@ -208,6 +208,20 @@ export const account = defineGroup({
   },
 })
 ```
+
+The server sends to a user's topic from anywhere — a route, a job, a webhook — on every replica, numbered and kept as any topic's events are, so a client that was away resumes from what it missed:
+
+```ts title="notify.ts" side="server"
+import type { ConnectionRegistry } from "@noverax/courier/server"
+
+export async function notify(connections: ConnectionRegistry, userId: string, text: string) {
+  // The topic each of the user's connections is on, on every replica
+  const topic = await connections.topicOf("api.account.inbox", { identity: userId })
+  await connections.broadcastToTopic(topic, { text })
+}
+```
+
+`topicOf` takes the user as `identity` names them, and the channel's variables beside, for a key that composes the two. It rejects with a `TypeError` a channel keyed by its subscriber's user and given no user, and a user given for a channel whose `.topic()` does not read one, whose topic every subscriber shares.
 
 The key is HMAC-SHA-256 of who the user is, in hex, under the handler's `cluster.secret`, so the topic reads `api.account.inbox#"3f9a…"`: the user is not in it, nor in the pub/sub adapter's channels, its log's keys, Studio or the server's log. Every replica has to make a user's key alike, so a handler with a `pubsub` adapter takes `identity` only with the `cluster.secret` its replicas share — see [Signing the commands](/docs/deployment/replication#signing-the-commands) — and one without throws `ConfigurationError("IDENTITY_SECRET_REQUIRED")` when it is made. A handler with neither draws a key of its own as it is made, so its users' topics change when it restarts, and a position a client counted before a restart is not applied.
 

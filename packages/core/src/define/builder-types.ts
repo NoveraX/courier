@@ -644,7 +644,8 @@ export interface ChannelBuilder<
    *     onMessage: (ctx, m) => ctx.broadcast(ctx.topic, { from: v.nick, text: m.text }),
    *   }));
    *
-   * // Each user's own notifications, on every connection of theirs
+   * // Each user's own notifications, on every connection of theirs, sent to
+   * // the topic `connections.topicOf("api.account.inbox", { identity })` names
    * channel
    *   .response(notice)
    *   .topic((_, connection) => connection.identity)

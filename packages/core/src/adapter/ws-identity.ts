@@ -12,10 +12,8 @@ const warnedFor = new WeakSet<object>();
 
 /**
  * Who a connection's user is, as the handler's `identity` reads it from the
- * connection's metadata: a string, a finite number as its string, or
- * `undefined` for a connection of no one — `null` and an empty string say
- * so too, so that no two users without an id share what is one user's.
- * Anything else is a hook that does not keep to its contract.
+ * connection's metadata, named as `userOf` names a user. Anything else is a
+ * hook that does not keep to its contract.
  *
  * @param read - The handler's `identity`
  * @param meta - The connection's metadata
@@ -31,12 +29,30 @@ export function identityOf(
   read: IdentityReader,
   meta: Record<string, unknown>,
 ): string | undefined {
-  const value: unknown = read(meta);
+  return userOf(read(meta), "identity returned");
+}
+
+/**
+ * A user as the server names one: a string, a finite number as its string,
+ * or `undefined` for no one — `null` and an empty string say so too, so
+ * that no two users without an id share what is one user's.
+ *
+ * @param value - What names the user
+ * @param said - What gave it, as the error begins: `"identity returned"`
+ * @returns The user, or `undefined` for no one
+ * @throws TypeError for a value that names no user
+ * @example
+ * ```ts
+ * userOf(42, "identity returned"); // → "42"
+ * userOf(null, "identity returned"); // → undefined
+ * ```
+ */
+export function userOf(value: unknown, said: string): string | undefined {
   if (value === undefined || value === null || value === "") return undefined;
   if (typeof value === "string") return value;
   if (typeof value === "number" && Number.isFinite(value)) return String(value);
   throw new TypeError(
-    `identity returned ${describe(value)}; it returns the connection's user — a string or a finite number — or undefined for no one`,
+    `${said} ${describe(value)}: a user is a string or a finite number, and undefined is no one`,
   );
 }
 
@@ -97,5 +113,6 @@ export function sameFields(
 function describe(value: unknown): string {
   if (Array.isArray(value)) return "an array";
   if (typeof value === "number") return `the number ${value}`;
+  if (typeof value === "object") return "an object";
   return `a ${typeof value}`;
 }

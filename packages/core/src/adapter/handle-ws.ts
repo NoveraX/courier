@@ -15,6 +15,7 @@ import {
 import { httpTermsOf } from "./http-transport/http-terms";
 import { responseOf, webExchange } from "./http-transport/web-exchange";
 import { assertListedSettings } from "./runtime-policy";
+import { servedSources } from "./served-sources";
 import { assertHandlerTerms } from "./ws-client-terms";
 import { createHandlerCounters, type WSHandlerStats } from "./ws-handler-stats";
 import { identityKeyerOf } from "./ws-identity-key";
@@ -27,6 +28,7 @@ import { replicate } from "./ws-replication";
 import { WS_SERVER_LIMITS } from "./ws-server-limits";
 import { shutdownClose } from "./ws-shutdown";
 import { createTopicHistory } from "./ws-topic-history";
+import { topicNamer } from "./ws-topic-of";
 import { wireTopics } from "./ws-topic-wiring";
 import type { WSHandler, WSHandlerConfig } from "./ws-types";
 
@@ -81,7 +83,12 @@ export function createWSHandler(given?: WSHandlerConfig): WSHandler {
   /* One log of refusals for every connection of the handler, so a client
      that keeps being refused takes up one line an interval, not one each. */
   const refusals = createRefusalLog("WS");
-  const registry = createConnectionRegistry({ history, log: config.pubsub?.log, refusals });
+  const registry = createConnectionRegistry({
+    history,
+    log: config.pubsub?.log,
+    refusals,
+    topicOf: topicNamer(() => servedSources(config.sources), keyOf),
+  });
   const maxPerIP = config.maxConnectionsPerIP ?? LIMITS.MAX_CONNECTIONS_PER_IP;
   const ipTracker = createIPTracker(maxPerIP);
   const replication = replicate(config, registry, refusals);

@@ -52,6 +52,18 @@ export interface RequireAuthOptions {
   timeoutMs?: number | undefined;
 }
 
+/** What names a topic of a channel the handler serves, for `connections.topicOf()`. */
+export interface TopicOfOptions {
+  /**
+   * The user whose topic it is, as the handler's `identity` names them — a
+   * string or a finite number — for a channel whose `.topic()` reads
+   * `connection.identity`
+   */
+  identity?: string | number | undefined;
+  /** The channel's variables, as a subscriber sends them: checked against its schema */
+  variables?: unknown;
+}
+
 /** Public API for managing active WebSocket connections */
 export interface ConnectionRegistry {
   /** Number of active connections */
@@ -75,6 +87,20 @@ export interface ConnectionRegistry {
   broadcastToBaseTopic(baseTopic: string, data: unknown, exclude?: string): Promise<void>;
   /** Send a data message to a specific connection with topic context */
   sendToConnection(connectionId: string, topic: string, data: unknown): void;
+  /**
+   * The topic a channel this handler serves has its subscribers on — what
+   * `broadcastToTopic` sends to — for a user and the channel's variables:
+   * the variables checked against its schema as a subscribe's are, and its
+   * `.topic()` handed the user's key as `connection.identity`, so that the
+   * topic is the one each of the user's connections, on every replica, is
+   * on. Rejects with a `TypeError` for a topic that names no channel the
+   * handler serves, a channel keyed by its subscriber's user given no user,
+   * and a user given for a channel keyed by none, which would name a topic
+   * other users share; with the schema's `ValidationError` for variables it
+   * refuses; and with a `ConfigurationError` (`IDENTITY_NOT_CONFIGURED`)
+   * for a user on a handler without `identity`.
+   */
+  topicOf(baseTopic: string, options?: TopicOfOptions): Promise<string>;
   /**
    * Close the connections `selector` names, with `code` and `reason` — on
    * every replica that shares the handler's pub/sub adapter. Resolves once

@@ -68,6 +68,7 @@ export function replicateRegistry(
     },
     sendToConnection: (connectionId, topic, data) =>
       registry.sendToConnection(connectionId, topic, data),
+    topicOf: (baseTopic, options) => registry.topicOf(baseTopic, options),
     disconnect: async (selector, options) => everywhere(disconnectCommand(selector, options)),
     requireAuth: async (selector, options) => everywhere(requireAuthCommand(selector, options)),
     evict: async (connectionIds) => everywhere(evictCommand(connectionIds)),

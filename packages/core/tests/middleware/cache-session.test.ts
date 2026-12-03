@@ -97,7 +97,7 @@ describe("a cache partitioned by session", () => {
     await handler(contextFor({ cookie: "sid=s3cr3t" }, true), answering(["x"]).next);
 
     const [key] = [...storage.keys()] as string[];
-    expect(key?.split("\u0000").slice(0, 2)).toEqual([
+    expect((JSON.parse(key ?? "[]") as unknown[]).slice(0, 2)).toEqual([
       expect.stringMatching(/^session:[\da-f]{64}$/),
       "accounts",
     ]);

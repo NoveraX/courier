@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import { courier, defineGroup } from "@noverax/courier/define"
-import { cacheMiddleware } from "@noverax/courier/middleware"
+import { cacheMiddleware, memoryCacheStore } from "@noverax/courier/middleware"
 import type { MiddlewareContext } from "@noverax/courier/server"
 
 import { VISITOR_ADDRESS_HEADER } from "../../server/visitor-address"
@@ -39,7 +39,13 @@ export const posts = defineGroup({
     /* The posts, a read kept on the server for 30 s, a copy for each visitor. */
     cached: endpoint
       .get("")
-      .use(cacheMiddleware({ scope: visitorScope, ttl: 30_000, maxEntries: 200 }))
+      .use(
+        cacheMiddleware({
+          scope: visitorScope,
+          ttl: 30_000,
+          storage: memoryCacheStore({ maxEntries: 200 }),
+        })
+      )
       .response<PostsListResponse>(),
     create: endpoint
       .post("")

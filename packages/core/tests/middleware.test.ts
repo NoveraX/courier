@@ -3,6 +3,7 @@ import { courier, defineApi, defineGroup } from "../src/define/index";
 import { HTTPError, NetworkError } from "../src/errors";
 import {
   authMiddleware,
+  type CacheRecord,
   cacheMiddleware,
   composeMiddleware,
   defineMiddleware,
@@ -718,12 +719,12 @@ describe("cacheMiddleware", () => {
   });
 
   it("accepts custom storage", async () => {
-    const storage = new Map<string, { data: MiddlewareResponse; expiry: number }>();
+    const storage = new Map<string, CacheRecord>();
     const handler = cacheMiddleware({ scope: "public", ttl: 5000, storage }).handler as WrapHandler;
     const ctx = { source: "api", method: "test", headers: new Headers() };
 
     await handler(ctx, () => Promise.resolve(ok("data")));
 
-    expect(storage.size).toBe(1);
+    expect([...storage.values()]).toEqual([expect.objectContaining({ status: 200, body: "data" })]);
   });
 });

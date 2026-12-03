@@ -1,9 +1,9 @@
 import { cancellation } from "../utils/cancellation";
 import { ONCE } from "../utils/own-options";
-import type { MiddlewareResponse } from "./types";
+import type { CacheRecord } from "./cache-record";
 
-/** The misses being fetched, by cache key: what each will store, or nothing. */
-export type MissesInFlight = Map<string, Promise<MiddlewareResponse | undefined>>;
+/** The misses being fetched, by cache key: the record each will keep, or nothing. */
+export type MissesInFlight = Map<string, Promise<CacheRecord | undefined>>;
 
 /**
  * Wait for a miss another call is fetching: a burst on an empty or expired
@@ -11,9 +11,9 @@ export type MissesInFlight = Map<string, Promise<MiddlewareResponse | undefined>
  * waiting leaves at once; one whose fetcher failed, or brought back an
  * answer the cache does not keep, gets nothing and makes its own call.
  *
- * @param pending - What the fetching call will store
+ * @param pending - The record the fetching call will keep
  * @param signal - Fires when this call stops waiting
- * @returns What the fetching call stored, or `undefined`
+ * @returns The record the fetching call kept, or `undefined`
  * @example
  * ```ts
  * const pending = inFlight.get(key);
@@ -21,9 +21,9 @@ export type MissesInFlight = Map<string, Promise<MiddlewareResponse | undefined>
  * ```
  */
 export function waitForMiss(
-  pending: Promise<MiddlewareResponse | undefined>,
+  pending: Promise<CacheRecord | undefined>,
   signal: AbortSignal | undefined,
-): Promise<MiddlewareResponse | undefined> {
+): Promise<CacheRecord | undefined> {
   return untilStopped(pending, signal);
 }
 
@@ -33,7 +33,7 @@ export function waitForMiss(
  *
  * @param inFlight - The misses being fetched
  * @param key - The cache key
- * @param stored - Settles with what the cache keeps of the answer, or nothing
+ * @param stored - Settles with the record the cache kept of the answer, or nothing
  * @returns Nothing
  * @example
  * ```ts
@@ -43,7 +43,7 @@ export function waitForMiss(
 export function fetchingMiss(
   inFlight: MissesInFlight,
   key: string,
-  stored: Promise<MiddlewareResponse | undefined>,
+  stored: Promise<CacheRecord | undefined>,
 ): void {
   const shared = stored.catch(() => undefined);
   inFlight.set(key, shared);

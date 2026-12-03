@@ -365,6 +365,13 @@ export type ConfigurationErrorCode =
    */
   | "RETRY_OPTIONS_INVALID"
   /**
+   * A cache cannot work as written: no scope, an option it does not have —
+   * `maxEntries` among them, which bounds a store in memory — a lifetime
+   * that is no finite number of milliseconds, or a store without `get`,
+   * `set`, `delete` and `keys`.
+   */
+  | "CACHE_OPTIONS_INVALID"
+  /**
    * A header value Courier was given to send — a call's, an API's, a
    * token's — holds what no request can carry once its ends are trimmed as
    * `fetch` trims them: a control character other than a tab, a line break

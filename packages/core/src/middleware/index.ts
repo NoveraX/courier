@@ -4,10 +4,13 @@ export {
   cacheMiddleware,
   headerVariablesMiddleware,
   logMiddleware,
+  memoryCacheStore,
   rateLimitMiddleware,
   retryMiddleware,
 } from "./builtin";
-export type { CacheEntry, CacheOptions, CacheScope, CacheStore } from "./cache";
+export type { CacheOptions, CacheScope } from "./cache";
+export type { CacheRecord } from "./cache-record";
+export type { CacheStore, MemoryCacheStore, MemoryCacheStoreOptions } from "./cache-store";
 export { composeMiddleware } from "./compose";
 export { defineMiddleware } from "./define";
 export type {

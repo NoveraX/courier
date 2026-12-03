@@ -343,22 +343,20 @@ The limit holds however many calls arrive at once: at most `maxRequests` request
 
 ## cacheMiddleware
 
-In-memory response caching with configurable TTL.
+Keeps the answers of reads for a while, in memory or in a store of your own.
 
 ```ts title="signature"
 declare function cacheMiddleware(options: {
   /** How responses are partitioned between callers: "public", "session", or a function naming the caller */
   scope: "public" | "session" | ((ctx: MiddlewareContext) => string)
-  /** Time-to-live in milliseconds (default: 60000) */
+  /** How long an answer is kept and given, in milliseconds (default: 60000) */
   ttl?: number
-  /** Entries retained before the oldest are dropped (default: 1000) */
-  maxEntries?: number
-  /** Custom storage; a Map satisfies it (default: in-memory, per middleware instance) */
+  /** Where the records are kept; each method may answer with a promise (default: memoryCacheStore()) */
   storage?: CacheStore
 }): Middleware
 ```
 
-Caches successful responses (2xx status) of endpoints that read, keyed by the scope's partition, `source:group:method` and the variables. Non-2xx responses are never cached, nor the answers to a request the session makes for itself, such as the [double-submit token](/docs/server-side/session) a write asks for: it is made for the cookie its answer sets. A stream or a channel is not cached either: its middleware run as it opens, for the headers they add, and the cache passes it on to the middleware after it.
+Caches successful responses (2xx status) of endpoints that read, each under its scope's partition, its endpoint and its variables. Non-2xx responses are never cached, nor the answers to a request the session makes for itself, such as the [double-submit token](/docs/server-side/session) a write asks for: it is made for the cookie its answer sets. A stream or a channel is not cached either: its middleware run as it opens, for the headers they add, and the cache passes it on to the middleware after it.
 
 ```ts title="lib/sources.ts"
 const api = defineApi({
@@ -384,12 +382,42 @@ An API with no `session` of its own sends the credentials its middleware adds, a
 
 In a browser or a React Native app, the platform sends the session's cookies itself, out of a script's reach. There, every call of an API with a `session` counts as carrying it, so a `"public"` cache keeps none of its answers, and `scope: "session"` partitions by what a script can read — a bearer token, the double-submit token an API renews with the session — and starts a new partition with every write made with the session, as it starts and once it is answered. A user who signs out and another who signs in on the same device, in the same tab or another, never share a cached answer, nor see one read while the sign-in was under way.
 
-### Custom storage
+### Where answers are kept
 
-Provide your own `Map` instance to control the cache externally (e.g., for manual invalidation):
+Each answer is kept as a record that JSON writes and reads back whole, so a store on disk keeps it as text:
+
+```ts title="CacheRecord"
+interface CacheRecord {
+  status: number                            // a success
+  headers: [name: string, value: string][]  // as the answer came
+  body?: unknown
+  storedAt: number                          // when it came, in ms since the epoch
+  expiresAt: number                         // when a store may delete it
+}
+```
+
+Its key is a JSON array of the partition, the source, the group, the method and the variables, each object's fields in order, so `{ shelf: 7, page: 2 }` and `{ page: 2, shelf: 7 }` find the same record and `JSON.parse(key)[0]` names the partition:
+
+```json
+["public","books","shelf","page",{"page":2,"shelf":7}]
+```
+
+A call whose variables JSON would write as something else — a `Blob`, a `Map`, a `FormData` or bytes, written `{}` or field by field — or cannot write at all, a `BigInt`, is not cached: calls that differ would share one record.
+
+Without `storage`, a cache keeps its records in memory of its own, with `memoryCacheStore()`. Once it holds `maxEntries` — 1000 unless you say — each record it keeps drops the one read longest ago, so variables a client shapes cannot grow it for ever:
 
 ```ts title="lib/sources.ts"
-const apiCache = new Map()
+import { cacheMiddleware, memoryCacheStore } from "@noverax/courier/middleware"
+
+cacheMiddleware({ scope: "public", storage: memoryCacheStore({ maxEntries: 200 }) })
+```
+
+Any store with `get`, `set`, `delete` and `keys` serves, each answering at once or with a promise: a `Map`, a Redis client behind four functions, a store on disk. The cache waits for a record to be written before the call is answered, so the next call finds it. A record past its `expiresAt` is never given, and is deleted as it is read; a store on disk is bounded so, each record deleted once it expires. What a store gives back that is no record — what an older version of Courier wrote — counts as none and is deleted. A store that fails fails no call: the cache misses, or keeps nothing, and says so in the log once.
+
+```ts title="lib/sources.ts"
+import type { CacheRecord } from "@noverax/courier/middleware"
+
+const apiCache = new Map<string, CacheRecord>()
 
 const api = defineApi({
   baseURL: "https://api.example.com",
@@ -405,9 +433,7 @@ function invalidateCache() {
 }
 ```
 
-<Callout variant="warning" title="Variables affect the cache key">
-Two requests to the same endpoint with different variables produce different cache keys. `users:getById` with `{ id: 1 }` and `{ id: 2 }` are cached separately.
-</Callout>
+A cache's options are checked as it is made: no scope, an option it does not have, a `ttl` that is no finite number of milliseconds or a store without the four methods is a `ConfigurationError` whose `code` is `CACHE_OPTIONS_INVALID`. `maxEntries` is the store's in memory: give `storage: memoryCacheStore({ maxEntries })`.
 
 ---
 

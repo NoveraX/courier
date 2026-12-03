@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCaller } from "../../src/caller";
 import { courier, defineApi } from "../../src/define/index";
 import { cacheMiddleware } from "../../src/middleware";
+import type { MiddlewareContext, WrapHandler } from "../../src/middleware/types";
 import { studioHooks } from "../../src/studio";
 import type { StudioHooks } from "../../src/studio/hooks";
 
@@ -66,5 +67,31 @@ describe("the cache middleware's Studio events", () => {
     expect(miss.mock.calls[0]?.[0].requestId).toBe(first);
     expect(stored.mock.calls[0]?.[0].requestId).toBe(first);
     expect(hit.mock.calls[0]?.[0].requestId).toBe(second);
+  });
+
+  it("give a hit's age as the time since its answer came, whatever the ttl of the cache reading it", async () => {
+    vi.useFakeTimers({ now: 0, toFake: ["Date"] });
+    try {
+      const storage = new Map();
+      const keeping = cacheMiddleware({ scope: "public", ttl: 60_000, storage })
+        .handler as WrapHandler;
+      const reading = cacheMiddleware({ scope: "public", ttl: 10_000, storage })
+        .handler as WrapHandler;
+      const call = (): MiddlewareContext => ({
+        source: "api",
+        method: "config",
+        headers: new Headers(),
+        kind: "query",
+      });
+      const answer = () => Promise.resolve({ status: 200, data: 1, headers: new Headers() });
+
+      await keeping(call(), answer);
+      vi.setSystemTime(5_000);
+      await reading(call(), answer);
+
+      expect(hit.mock.calls[0]?.[0].age).toBe(5_000);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

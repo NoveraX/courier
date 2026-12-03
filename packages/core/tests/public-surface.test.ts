@@ -7,7 +7,7 @@ import { describe, expect, expectTypeOf, it } from "vitest";
 import type { BaseOptions, SearchParamsSerializer } from "../src";
 import * as courier from "../src";
 import * as internal from "../src/internal";
-import type { CacheEntry, CacheOptions, CacheScope, CacheStore } from "../src/middleware";
+import type { CacheOptions, CacheRecord, CacheScope, CacheStore } from "../src/middleware";
 import type { WSConnection } from "../src/realtime";
 import * as realtime from "../src/realtime";
 
@@ -43,7 +43,7 @@ describe("the option types", () => {
   it("are named where the options are", () => {
     const options: BaseOptions = { baseURL: "https://api.example.com", timeout: 1_000 };
     const serializer: SearchParamsSerializer = { stringify: () => "", parse: () => ({}) };
-    const store: CacheStore = new Map<string, CacheEntry>();
+    const store: CacheStore = new Map<string, CacheRecord>();
     const scope: CacheScope = "public";
     const cache: CacheOptions = { scope, storage: store };
 

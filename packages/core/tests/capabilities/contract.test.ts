@@ -31,6 +31,13 @@ const RELEASED = new Map([
       digest: "13a68b358f6459e96324006eb093ede073b953fcfa6029a9e205a35c32031ddf",
     },
   ],
+  [
+    "courier.serverCapabilities.v2",
+    {
+      release: "0.7.0",
+      digest: "93aef37aa2a2fff05c973a1da49eea12d6629a309743ec781da6364de9ec08fb",
+    },
+  ],
 ]);
 
 function keyOfRegistry(): string | undefined {

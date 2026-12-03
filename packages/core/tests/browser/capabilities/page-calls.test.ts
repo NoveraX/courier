@@ -24,7 +24,7 @@ vi.mock(
   () => import("../../../src/browser/capabilities/missing-capability"),
 );
 
-const REGISTRY = Symbol.for("courier.serverCapabilities.v2");
+const REGISTRY = Symbol.for("courier.serverCapabilities.v3");
 const { endpoint } = courier();
 let upstream: Upstream;
 

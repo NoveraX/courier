@@ -9,7 +9,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { cacheMiddleware } from "../src/middleware/cache";
+import { cacheMiddleware, memoryCacheStore } from "../src/middleware/index";
 import type { MiddlewareContext, MiddlewareResponse, WrapHandler } from "../src/middleware/types";
 
 /** The partition every realistic deployment wants: one per credential. */
@@ -167,13 +167,9 @@ describe("cacheMiddleware — what it refuses to store", () => {
   });
 
   it("keeps the store bounded rather than growing on a client-shaped key", async () => {
-    const storage = new Map();
-    const handler = cacheMiddleware({
-      scope: byCaller,
-      ttl: 5_000,
-      maxEntries: 3,
-      storage,
-    }).handler as WrapHandler;
+    const storage = memoryCacheStore({ maxEntries: 3 });
+    const handler = cacheMiddleware({ scope: byCaller, ttl: 5_000, storage })
+      .handler as WrapHandler;
 
     for (let i = 0; i < 20; i += 1) {
       await handler(contextFor(`Bearer caller-${i}`), () => Promise.resolve(respond(i)));

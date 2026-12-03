@@ -47,11 +47,17 @@ await caller.misc.flaky({ code: 503 })
 
 // side="both"
 const cacheCode = `// A read kept on the server for 30 s, a copy for each visitor
-import { cacheMiddleware } from "@noverax/courier/middleware"
+import { cacheMiddleware, memoryCacheStore } from "@noverax/courier/middleware"
 
 cached: endpoint
   .get("")
-  .use(cacheMiddleware({ scope: visitorScope, ttl: 30_000, maxEntries: 200 }))
+  .use(
+    cacheMiddleware({
+      scope: visitorScope,
+      ttl: 30_000,
+      storage: memoryCacheStore({ maxEntries: 200 }),
+    }),
+  )
 
 await caller.posts.cached() // the API answers, and its answer is kept
 await caller.posts.cached() // the cache answers: no request reaches the API`

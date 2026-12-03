@@ -1,27 +1,15 @@
 import { studioHooksHere } from "../capabilities/studio-hooks";
 import { createLogger } from "../logger";
-import { copyOf, isStorable } from "./cache-answer";
+import { isStorable } from "./cache-answer";
 import { fetchingMiss, type MissesInFlight, waitForMiss } from "./cache-in-flight";
 import { cacheKey, credentialHeaders } from "./cache-key";
+import { cacheSettingsOf } from "./cache-options";
+import { answerOf, type CacheRecord, isCacheRecord, recordOf } from "./cache-record";
+import { type CacheStore, deleteFrom, readFrom, writeTo } from "./cache-store";
 import { defineMiddleware } from "./define";
 import type { Middleware, MiddlewareContext, MiddlewareResponse } from "./types";
 
 const log = createLogger("Middleware");
-
-/** A cached response and the moment it stops being usable. */
-export interface CacheEntry {
-  data: MiddlewareResponse;
-  expiry: number;
-}
-
-/** Where cached responses live. A `Map` satisfies this. */
-export interface CacheStore {
-  get(key: string): CacheEntry | undefined;
-  set(key: string, entry: CacheEntry): void;
-  delete(key: string): boolean;
-  readonly size: number;
-  keys(): Iterable<string>;
-}
 
 /**
  * How responses are partitioned between callers.
@@ -48,28 +36,30 @@ export type CacheScope = "public" | "session" | ((ctx: MiddlewareContext) => str
 export interface CacheOptions {
   /** How responses are partitioned between callers. */
   scope: CacheScope;
-  /** Time-to-live in milliseconds (default: 60000) */
+  /** How long an answer is kept and given, in milliseconds (default: 60000) */
   ttl?: number | undefined;
-  /** Entries retained before the oldest are dropped (default: 1000) */
-  maxEntries?: number | undefined;
-  /** Custom storage (default: in-memory, per middleware instance) */
+  /**
+   * Where the records are kept, each method answering at once or with a
+   * promise: a store on disk, a `Map` (default: `memoryCacheStore()`, of
+   * this middleware alone, holding 1000 records)
+   */
   storage?: CacheStore | undefined;
 }
-
-const DEFAULT_TTL_MS = 60_000;
-const DEFAULT_MAX_ENTRIES = 1000;
 
 /**
  * Cache successful reads for a while.
  *
- * Every caller receives a copy of its own, made with `structuredClone`, so a
- * caller editing what it got cannot change what the next one gets. An answer
- * holding a value that cannot be copied — a function, say — is not cached.
- * Class instances come back as plain objects, as the structured clone
- * algorithm makes them.
+ * Each answer is kept as a record JSON writes and reads back whole — its
+ * status, its headers and its body — in the store given, which may answer
+ * later, as a store on disk does. Every caller receives a copy of its own,
+ * made with `structuredClone`, so a caller editing what it got cannot change
+ * what the next one gets. An answer holding a value that cannot be copied —
+ * a function, say — is not cached. Class instances come back as plain
+ * objects, as the structured clone algorithm makes them.
  *
- * @param options - Partitioning, lifetime and bound for the cache
+ * @param options - Partitioning, lifetime and store for the cache
  * @returns The middleware, to place on a source or an endpoint
+ * @throws {ConfigurationError} `CACHE_OPTIONS_INVALID`, for options it cannot work with
  *
  * @example
  * ```ts
@@ -86,27 +76,21 @@ const DEFAULT_MAX_ENTRIES = 1000;
  * ```
  */
 export function cacheMiddleware(options: CacheOptions): Middleware {
-  const {
-    scope,
-    ttl = DEFAULT_TTL_MS,
-    maxEntries = DEFAULT_MAX_ENTRIES,
-    storage = new Map<string, CacheEntry>(),
-  } = options;
+  const { scope, ttl, storage } = cacheSettingsOf(options);
   const inFlight: MissesInFlight = new Map();
 
   // Wraps because it may short-circuit (cache hit) or store (post-fetch)
   return defineMiddleware("cache", "wrap", async (ctx, next) => {
-    const dt = studioHooksHere();
-    /* The request Studio shows, so a hit marks the request it served. */
-    const requestId = ctx._requestId ?? `${ctx.source}:${ctx.group ?? ""}:${ctx.method}`;
-
     if (!isCacheable(ctx)) return next();
     if (scope === "public" && ctx.carriesSession) {
       warnSessionInPublic(ctx);
       return next();
     }
-
     const key = await cacheKey(ctx, scope);
+    if (key === undefined) return next();
+    const dt = studioHooksHere();
+    /* The request Studio shows, so a hit marks the request it served. */
+    const requestId = ctx._requestId ?? `${ctx.source}:${ctx.group ?? ""}:${ctx.method}`;
     /* With no session of the API's, a "session" partition is named by the
        credentials at the cache's place in the chain; those the call is sent
        with are compared once it is answered. */
@@ -114,49 +98,74 @@ export function cacheMiddleware(options: CacheOptions): Middleware {
       scope === "session" && ctx.sessionPartition === undefined
         ? credentialHeaders(ctx)
         : undefined;
-    const cached = storage.get(key);
-    const hit = cached && cached.expiry > Date.now() ? copyOf(cached.data) : undefined;
-    if (cached && hit) {
-      dt.onCacheHit?.({
-        requestId,
-        key,
-        age: Date.now() - (cached.expiry - ttl),
-        timestamp: Date.now(),
-      });
-      return hit;
+
+    /* Fresh for this cache's ttl, counted from when the answer came: a store another cache
+       shares may hold it longer. */
+    const kept = await keptRecord(storage, key);
+    if (kept && Date.now() - kept.storedAt < ttl) {
+      const hit = answerOf(kept);
+      if (hit) {
+        dt.onCacheHit?.({ requestId, key, age: Date.now() - kept.storedAt, timestamp: Date.now() });
+        return hit;
+      }
+      await forget(storage, key, "unreadable");
     }
-    if (cached) storage.delete(key);
 
     /* A miss another call is fetching already is that call's answer, as a hit would be. Looking
        for one and recording this call's own happen with nothing awaited between them. */
     const pending = inFlight.get(key);
     const shared = pending && (await waitForMiss(pending, ctx.signal));
-    const sharedCopy = shared && copyOf(shared);
-    if (sharedCopy) {
-      dt.onCacheHit?.({ requestId, key, age: 0, timestamp: Date.now() });
-      return sharedCopy;
+    const sharedAnswer = shared && answerOf(shared);
+    if (shared && sharedAnswer) {
+      dt.onCacheHit?.({ requestId, key, age: Date.now() - shared.storedAt, timestamp: Date.now() });
+      return sharedAnswer;
     }
 
     dt.onCacheMiss?.({ requestId, key, timestamp: Date.now() });
 
     const answered = next();
-    const stored = answered.then((response) =>
-      isStorable(response) && sentAsKeyed(ctx, keyedBy) ? copyOf(response) : undefined,
-    );
+    const stored = answered.then((response) => keep(response, ctx, key, keyedBy));
     /* A failed call is answered by its rejection below; what it would have stored is nothing. */
     void stored.catch(() => undefined);
     if (pending === undefined) fetchingMiss(inFlight, key, stored);
     const response = await answered;
-    const kept = await stored;
-
-    if (kept) {
-      evictIfFull(storage, maxEntries);
-      storage.set(key, { data: kept, expiry: Date.now() + ttl });
-      dt.onCacheStore?.({ requestId, key, ttl, timestamp: Date.now() });
-    }
+    if (await stored) dt.onCacheStore?.({ requestId, key, ttl, timestamp: Date.now() });
 
     return response;
   });
+
+  /* The record kept of an answer, once the store kept it; nothing for one it may not keep. */
+  async function keep(
+    response: MiddlewareResponse,
+    ctx: MiddlewareContext,
+    key: string,
+    keyedBy: string | undefined,
+  ): Promise<CacheRecord | undefined> {
+    if (!isStorable(response) || !sentAsKeyed(ctx, keyedBy)) return undefined;
+    const record = recordOf(response, Date.now(), ttl);
+    if (record === undefined) return undefined;
+    return (await writeTo(storage, key, record)) ? record : undefined;
+  }
+}
+
+/* The record a store keeps under a key while it holds: one past its expiresAt, or of no shape a
+   record has — what an older version wrote — is deleted, and none. */
+async function keptRecord(storage: CacheStore, key: string): Promise<CacheRecord | undefined> {
+  const kept = await readFrom(storage, key);
+  if (kept === undefined) return undefined;
+  if (isCacheRecord(kept) && kept.expiresAt > Date.now()) return kept;
+  await forget(storage, key, isCacheRecord(kept) ? undefined : "unreadable");
+  return undefined;
+}
+
+/* Delete a record, telling Studio why when it is more than its time that ran out. */
+async function forget(
+  storage: CacheStore,
+  key: string,
+  reason: "unreadable" | undefined,
+): Promise<void> {
+  await deleteFrom(storage, key);
+  if (reason) studioHooksHere().onCacheInvalidate?.({ key, reason, timestamp: Date.now() });
 }
 
 /** A call whose answer could be shared with a later identical one. */
@@ -167,9 +176,6 @@ function isCacheable(ctx: MiddlewareContext): boolean {
   if (ctx.kind === "mutation") return false;
   /* A request the session makes is made for the cookies its answer sets. */
   if (ctx.purpose !== undefined) return false;
-  /* A multipart body has no stable textual form, so every upload to an
-     endpoint would otherwise collide on one entry. */
-  if (typeof FormData !== "undefined" && ctx.variables instanceof FormData) return false;
   return true;
 }
 
@@ -206,13 +212,4 @@ function warnOnce(ctx: MiddlewareContext, reason: string, message: (name: string
   if (warned.has(said)) return;
   warned.add(said);
   log.warn(message(name));
-}
-
-/** Drop the oldest entries so a client-shaped key cannot grow the store forever. */
-function evictIfFull(storage: CacheStore, maxEntries: number): void {
-  while (storage.size >= maxEntries) {
-    const oldest = storage.keys()[Symbol.iterator]().next();
-    if (oldest.done) return;
-    storage.delete(oldest.value);
-  }
 }

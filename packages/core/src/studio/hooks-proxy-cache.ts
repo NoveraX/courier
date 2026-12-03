@@ -77,8 +77,12 @@ export interface CacheHooks {
     | ((event: { requestId: string; key: string; ttl: number; timestamp: number }) => void)
     | undefined;
 
+  /**
+   * A record deleted before its time ran out: `"unreadable"`, one no answer
+   * could be made of — what an older version wrote.
+   */
   onCacheInvalidate?:
-    | ((event: { key: string; reason: string; timestamp: number }) => void)
+    | ((event: { key: string; reason: "unreadable"; timestamp: number }) => void)
     | undefined;
 }
 

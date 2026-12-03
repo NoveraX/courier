@@ -1,4 +1,4 @@
-export const metadata = { title: "Middleware", description: "Intercept, transform, and observe every request with composable middleware functions.", mode: "both", updated: "2026-11-16" }
+export const metadata = { title: "Middleware", description: "Intercept, transform, and observe every request with composable middleware functions.", mode: "both", updated: "2026-12-03" }
 
 ## Overview
 
@@ -152,15 +152,15 @@ rateLimitMiddleware({
 
 ### cacheMiddleware
 
-Caches successful responses with a configurable TTL:
+Keeps the answers of reads for a while:
 
 ```ts
-import { cacheMiddleware } from "@noverax/courier/middleware"
+import { cacheMiddleware, memoryCacheStore } from "@noverax/courier/middleware"
 
 cacheMiddleware({
-  scope: "public", // Or (ctx) => a key naming the caller
-  ttl: 30_000,     // Time-to-live in ms (default: 60000)
-  storage: map,    // Optional custom Map storage
+  scope: "public",                                // Or (ctx) => a key naming the caller
+  ttl: 30_000,                                    // How long an answer is kept, in ms (default: 60000)
+  storage: memoryCacheStore({ maxEntries: 200 }), // Or a Map, or a store on disk (default: 1000 in memory)
 })
 ```
 

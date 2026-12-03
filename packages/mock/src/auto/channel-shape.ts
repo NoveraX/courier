@@ -27,6 +27,6 @@ export function channelShape(endpoint: unknown, schema: SchemaMetadata | undefin
   };
 }
 
-function isReader(value: unknown): value is (variables: unknown) => unknown {
+function isReader(value: unknown): value is NonNullable<ChannelShape["topicKey"]> {
   return typeof value === "function";
 }

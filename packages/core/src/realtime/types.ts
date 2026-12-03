@@ -85,6 +85,25 @@ export type TopicKey =
   | readonly TopicKey[]
   | { readonly [key: string]: TopicKey | undefined };
 
+/**
+ * The connection a subscriber subscribes on, as a channel's `.topic()`
+ * reads it: what a topic may be keyed by besides the variables, never
+ * anything the client sent.
+ */
+export interface TopicConnection {
+  /**
+   * A key of the connection's user, for a topic of their own: the same for
+   * each of their connections on every replica, and never the user — hex of
+   * HMAC-SHA-256 of what the handler's `identity` read, under
+   * `cluster.secret`. Reading it on a connection of no one ends the
+   * subscription with an `AuthError` (4401); on a handler without
+   * `identity`, with a `ConfigurationError`. Where no handler admits a
+   * connection — a mock, Studio running a channel in process — each one is a
+   * user of its own.
+   */
+  readonly identity: string;
+}
+
 /** Server-side context for WS connections (base) */
 export interface WSContext<TVariables = unknown> {
   /**

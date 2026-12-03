@@ -192,6 +192,13 @@ export interface WSHandlerConfig<TConnect extends ConnectResult = ConnectResult>
    * it, any change to the metadata closes the connection so. Anything else
    * it returns, or a throw, closes the connection with 1011, which the
    * client retries.
+   *
+   * A channel's `.topic()` reads the user as `connection.identity`, for a
+   * topic of their own on every connection of theirs: HMAC-SHA-256 of who
+   * they are, in hex, never the user — under `cluster.secret`, or under a
+   * key the handler draws as it is made when it has none. With a `pubsub`,
+   * every replica must key a user alike: a handler with `identity` and no
+   * `cluster.secret` is refused (`IDENTITY_SECRET_REQUIRED`).
    */
   identity?: ((meta: ConnectionMeta<TConnect>) => string | number | null | undefined) | undefined;
   /**
@@ -298,7 +305,8 @@ export interface ClusterOptions {
    * `connections.disconnect`, `connections.requireAuth`,
    * `sseConnections.disconnect` — is signed with it for the channel it
    * travels on, and one that is not, not with it, or not for that channel,
-   * is refused.
+   * is refused. It also keys each user's own topics, when the handler has
+   * `identity`, so that no topic carries who its user is.
    * Without it, whoever can publish on the adapter's channels can close any
    * connection: on a Redis anything else reaches, set it, and keep
    * publishing on the prefix's channels to the application with Redis ACLs.

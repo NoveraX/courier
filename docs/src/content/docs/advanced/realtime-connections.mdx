@@ -133,6 +133,8 @@ const server = await createCourierServer({
 })
 ```
 
+`identity` also gives each user topics of their own, which a channel's `.topic()` reads as `connection.identity` — see [A user's own topic](/docs/advanced/realtime#a-users-own-topic).
+
 Metadata of the same user that differs from the old — a field added, removed, or not `Object.is` the one it had — is taken, and the handler's `authorize` runs again for each of the connection's subscriptions, with the new `meta`; one it now refuses ends with `4403`. Nothing else runs again — no middleware, no `onJoin`, no channel's generator — so what a user may subscribe to is checked in `authorize`. An `identity` that throws, or returns anything but a string, a finite number or `undefined`, closes the connection with `1011`, which the client retries; an empty string, as `null`, names no one. A `RealtimeError` thrown by `onConnect` — `ForbiddenError("Banned")` — closes the connection with its own code and message, and the client goes by that code as the table under [Staying connected](#staying-connected) says: one from `4400` to `4499` but `4401`, `4408` and `4429` ends its channels with the error. Anything else closes it with `4401` "Connection rejected", and the client goes on as after any `4401`: it asks once more, and signs in again only with credentials that changed.
 
 `connections.disconnect(selector, { code, reason })` closes the connections a selector names — a connection id, `{ id: [...] }`, or `{ meta: { userId } }` — on every replica; see [A User's Connections, on Every Replica](/docs/deployment/replication#a-users-connections-on-every-replica).

@@ -2,7 +2,7 @@ import type { Sources } from "../../define/types";
 import { channelHandlersOf } from "../../realtime/implementation";
 import { streamLabel } from "../../realtime/stream-label";
 import type { ChannelHandlers } from "../../realtime/types";
-import { servedTopic } from "../../realtime/ws/served-topic";
+import { servedTopic, standInConnection } from "../../realtime/ws/served-topic";
 import { generateRequestId } from "../../studio";
 import { ONCE } from "../../utils/own-options";
 import { randomId } from "../../utils/random-id";
@@ -73,7 +73,7 @@ export async function executeDirectWSChannel(
     throw wrapStreamError(EXECUTOR, "channel factory init failed", error);
   }
 
-  const topic = servedTopic(baseTopic, variables, topicKey);
+  const topic = servedTopic(baseTopic, variables, topicKey, standInConnection());
   const connectionId = randomId();
 
   // Subscribe up-front so cross-channel broadcasts work even if a peer

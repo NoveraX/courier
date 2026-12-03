@@ -1,5 +1,4 @@
 import { createLogger } from "../logger";
-import type { RefusalLog } from "../logger/refusal-log";
 import type { WebSocketLike } from "../realtime/adapters";
 import { WS_CODE } from "../realtime/ws/ws-codes";
 import { rememberPeerAddress } from "./peer-address";
@@ -10,15 +9,10 @@ import { connectionFields } from "./ws-connection-fields";
 import type { ConnectionLimiter } from "./ws-connection-limit";
 import { buildContext, type WSSocketContext } from "./ws-context";
 import { WS_DEFAULTS } from "./ws-defaults";
-import type { HandlerCounters } from "./ws-handler-stats";
 import { holdFrames, type WSInbox } from "./ws-inbox";
-import type { IPTracker } from "./ws-ip-tracker";
-import type { LiveConnections } from "./ws-live-connections";
-import type { PubSubBridge } from "./ws-pubsub-bridge";
-import type { InternalConnectionRegistry } from "./ws-registry-types";
 import { createSession, type WSSession } from "./ws-session";
 import { shutdownClose } from "./ws-shutdown";
-import type { ServerTopicManager } from "./ws-topics";
+import type { SocketOpening } from "./ws-socket-opening";
 import type { WSHandlerConfig } from "./ws-types";
 
 const log = createLogger("WS");
@@ -26,25 +20,6 @@ const log = createLogger("WS");
 /* How many messages' worth a socket may send before it is admitted: its auth and the subscriptions
    a client makes as its socket opens fit in it many times over. */
 const HELD_MESSAGES = 4;
-
-/** What a handler lets a socket in with. */
-export interface SocketOpening {
-  readonly config: WSHandlerConfig;
-  readonly registry: InternalConnectionRegistry;
-  readonly refusals: RefusalLog;
-  readonly ipTracker: IPTracker;
-  readonly bridge: PubSubBridge | undefined;
-  readonly topicManager: ServerTopicManager;
-  readonly live: LiveConnections;
-  /** What the handler counts as its sockets close and their frames are dropped */
-  readonly counters: HandlerCounters;
-  /** The limit on the connections of one key, when the handler has one */
-  readonly limiter: ConnectionLimiter | undefined;
-  /** Close the connections a limit gave up for newer ones, wherever they are held */
-  readonly evict: (connectionIds: readonly string[]) => void;
-  /** Whether the handler is stopping, when a socket handed to it is closed at once */
-  readonly stopping: () => boolean;
-}
 
 /**
  * A handler's way in for a socket: refused for its host, its origin or its
@@ -125,6 +100,7 @@ export function openSockets(
       ended: () => closedWith ?? ctx.session.closedWith,
       join: (admitted) => registry.join({ ...commandTargetOf(admitted), meta: admitted.meta }),
       limit: limiter && ((admitted) => withinLimit(limiter, admitted)),
+      keyOf: opening.keyOf,
     });
     if (outcome.kind === "admitted") {
       activateConnection(ws, inbox, ctx, opening, outcome.id);

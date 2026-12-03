@@ -5,7 +5,7 @@
  */
 
 import type { HeartbeatConfig } from "@noverax/courier/internal";
-import type { ChannelHandlers, WSChannelContext } from "@noverax/courier/realtime";
+import type { ChannelHandlers, TopicConnection, WSChannelContext } from "@noverax/courier/realtime";
 import type { WebSocket as NodeWebSocket } from "ws";
 import type { MockRegistry } from "../../registry";
 import type { MockHistoryEntry } from "../../types";
@@ -74,6 +74,12 @@ export interface ChannelSocket {
    */
   headers: Headers;
   readonly id: string;
+  /**
+   * Who a channel's `.topic()` reads its user to be: one of its own, drawn
+   * as it opens, since a mock admits no one — a personal channel works on
+   * the socket alone, and nothing another socket sends reaches it
+   */
+  readonly connection: TopicConnection;
   /** How many subscriptions it has opened, for their ids */
   opened: number;
   readonly subscriptions: Map<string, ChannelSubscription>;

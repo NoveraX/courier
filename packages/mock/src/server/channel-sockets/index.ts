@@ -7,6 +7,7 @@
  * made in, and called with the headers a Courier server's hooks would read.
  */
 
+import { randomBytes } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 
@@ -72,6 +73,9 @@ export function acceptProxySocket(
   );
 }
 
+/* A user's key is a digest's length, as a server's HMAC-SHA-256 makes it. */
+const DIGEST_BYTES = 32;
+
 /**
  * Serve a channel socket: its subscriptions, its messages, its `auth`
  * frames, and every subscription's end when it closes.
@@ -97,6 +101,7 @@ export function activateChannelSocket(
     handshake: opening.headers,
     headers: opening.headers,
     id: generateConnectionId(),
+    connection: { identity: randomBytes(DIGEST_BYTES).toString("hex") },
     opened: 0,
     subscriptions: new Map(),
     opening: new Map(),

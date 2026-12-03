@@ -94,6 +94,12 @@ export interface WSSocketContext {
   readIdentity: WSHandlerConfig["identity"];
   /** Who the connection's user is, as `identity` read it once it was admitted: `undefined` for no one */
   identity: string | undefined;
+  /**
+   * The key the topics of the connection's user carry — HMAC-SHA-256 of who
+   * they are, in hex — made as it was admitted: `undefined` for no one, and
+   * on a handler without `identity`
+   */
+  identityKey: string | undefined;
   maxSubscriptions: number;
   maxMessageSize: number;
   middlewareTimeoutMs: number;
@@ -195,6 +201,7 @@ export function buildContext(
     meta: {},
     readIdentity: config.identity,
     identity: undefined,
+    identityKey: undefined,
     maxSubscriptions,
     maxMessageSize: config.maxMessageSize ?? LIMITS.MAX_MESSAGE_SIZE,
     middlewareTimeoutMs: config.middlewareTimeoutMs ?? LIMITS.MIDDLEWARE_TIMEOUT_MS,

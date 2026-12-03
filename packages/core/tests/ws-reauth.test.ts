@@ -403,9 +403,11 @@ describe("credentials the server asks a connected client for again", () => {
   it("is asked for through the registry of a handler with a pub/sub adapter", async () => {
     const pubsub = createMemoryPubSub("replica");
     await pubsub.connect();
+    /* Replicas that read who a connection is key each user's topics alike under their secret. */
+    const cluster = { secret: "0123456789abcdef0123456789abcdef" };
     served = await serveWS(
       {},
-      { ...ADA, pubsub, onReauth: ({ auth }) => ({ user: "ada", token: auth?.token }) },
+      { ...ADA, pubsub, cluster, onReauth: ({ auth }) => ({ user: "ada", token: auth?.token }) },
     );
     let issued = 0;
     const connectionId = await connect(() => ({ frame: { auth: { token: `t${++issued}` } } }));

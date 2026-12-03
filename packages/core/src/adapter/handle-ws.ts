@@ -17,6 +17,7 @@ import { responseOf, webExchange } from "./http-transport/web-exchange";
 import { assertListedSettings } from "./runtime-policy";
 import { assertHandlerTerms } from "./ws-client-terms";
 import { createHandlerCounters, type WSHandlerStats } from "./ws-handler-stats";
+import { identityKeyerOf } from "./ws-identity-key";
 import { createIPTracker } from "./ws-ip-tracker";
 import { connectionLimitOf } from "./ws-limit-rule";
 import { createLiveConnections } from "./ws-live-connections";
@@ -48,7 +49,8 @@ export type { WSSocketContext } from "./ws-context";
  * @param config - Handler configuration (pubsub, heartbeat, lifecycle hooks, etc.)
  * @returns WSHandler with handleSocket, handleHTTP and connections registry
  * @throws ConfigurationError when `config.sources` is not a dictionary of sources,
- *   `config.cluster.secret` is shorter than 32 bytes, the heartbeat or `maxMessageSize` it
+ *   `config.cluster.secret` is shorter than 32 bytes, `config.identity` comes with a
+ *   `config.pubsub` and no `config.cluster.secret`, the heartbeat or `maxMessageSize` it
  *   would tell each client is one no client keeps, or a wait of `config.http` is none a timer
  *   keeps
  * @example
@@ -69,6 +71,9 @@ export function createWSHandler(given?: WSHandlerConfig): WSHandler {
   assertListedSettings(config, "createWSHandler");
   assertHandlerTerms(config);
   const httpTerms = httpTermsOf(config);
+  /* Checked before anything is set up, a pub/sub subscription least of all, that a refusal would
+     leave behind. */
+  const keyOf = identityKeyerOf(config, "createWSHandler");
   if (config.sources !== undefined) {
     prepareSources(config.sources, "createWSHandler", "createWSHandler({ sources: { api } })");
   }
@@ -107,6 +112,7 @@ export function createWSHandler(given?: WSHandlerConfig): WSHandler {
       });
     },
     stopping: () => stopping !== undefined,
+    keyOf,
   });
   /* Requests that reach a replica other than their connection's holder go on to it over the
      replicas' adapter. */

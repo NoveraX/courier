@@ -59,6 +59,7 @@ export type {
   SSEContext,
   SSEEvent,
   SSEHandler,
+  TopicConnection,
   TopicKey,
   WSChannelContext,
   WSContext,

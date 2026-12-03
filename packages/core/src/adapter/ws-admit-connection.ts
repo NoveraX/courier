@@ -7,6 +7,7 @@ import { closeOf, type SessionClose } from "./ws-close";
 import { connectionFields } from "./ws-connection-fields";
 import type { WSSocketContext } from "./ws-context";
 import { identityOf } from "./ws-identity";
+import type { IdentityKeyer } from "./ws-identity-key";
 import type { WSInbox } from "./ws-inbox";
 import type { WSHandlerConfig } from "./ws-types";
 
@@ -38,6 +39,11 @@ export interface AdmissionRules {
    * once `onConnect` has said who it is: false when the limit refuses it
    */
   readonly limit?: ((ctx: WSSocketContext) => Promise<boolean>) | undefined;
+  /**
+   * Makes the key the topics of the connection's user carry, once
+   * `identity` has said who they are, when the handler reads it
+   */
+  readonly keyOf?: IdentityKeyer | undefined;
 }
 
 /** How admitting a connection came out: let in, with the id of its `auth` frame; refused; or left first. */
@@ -122,6 +128,8 @@ export async function admitConnection(
     await disconnected(ctx, rules, rules.ended() ?? closeOf(why).code);
     return REFUSED;
   }
+  /* The key its user's topics carry is made once, for as long as the connection is theirs. */
+  if (rules.keyOf && ctx.identity !== undefined) ctx.identityKey = await rules.keyOf(ctx.identity);
   /* Admitted by onConnect, so onDisconnect hears of it however it ends here. Who it is is known:
      a sign-out or an eviction that comes while its place is taken reaches it. Ended by then, it
      takes no place, and gives up no other connection of its key. */

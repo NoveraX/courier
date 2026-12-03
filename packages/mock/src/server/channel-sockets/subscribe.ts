@@ -80,7 +80,7 @@ async function subscribe(socket: ChannelSocket, message: WSMessage, topic: strin
     };
     return sendEnd(socket.ws, topic, message.id, failure);
   }
-  const served = keyedTopic(channel, checked.value);
+  const served = keyedTopic(socket, channel, checked.value);
   if (typeof served !== "string") return sendEnd(socket.ws, topic, message.id, served);
   if (socket.ws.readyState !== socket.ws.OPEN) return;
   const variables = withPathVariables(socket.route, checked.value);
@@ -119,9 +119,13 @@ function withPathVariables(route: ChannelRoute | undefined, variables: unknown):
   return { ...route.variables, ...variables };
 }
 
-function keyedTopic(channel: ResolvedChannel, variables: unknown): string | StreamFailure {
+function keyedTopic(
+  socket: ChannelSocket,
+  channel: ResolvedChannel,
+  variables: unknown,
+): string | StreamFailure {
   try {
-    return servedTopic(channel.base, variables, channel.shape?.topicKey);
+    return servedTopic(channel.base, variables, channel.shape?.topicKey, socket.connection);
   } catch (error) {
     return describeFailure(error, "Subscription failed");
   }

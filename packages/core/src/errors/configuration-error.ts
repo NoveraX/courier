@@ -192,6 +192,18 @@ export type ConfigurationErrorCode =
    */
   | "CLUSTER_SECRET_INVALID"
   /**
+   * A WebSocket handler reads who each connection's user is, `identity`,
+   * and shares topics with other replicas, `pubsub`, with no
+   * `cluster.secret` to key its users' topics by alike on every replica.
+   */
+  | "IDENTITY_SECRET_REQUIRED"
+  /**
+   * A connection's user was asked of a WebSocket handler with no `identity`
+   * to read it: a channel's `.topic()` read `connection.identity`, or
+   * `connections.topicOf()` was given an identity.
+   */
+  | "IDENTITY_NOT_CONFIGURED"
+  /**
    * A WebSocket handler's `maxConnectionsPerKey` has no key function, a
    * `max` that is no whole number of 1 or more, an `onExceed` of neither
    * kind, or sits on a handler with no `onConnect` to read keys from; or its

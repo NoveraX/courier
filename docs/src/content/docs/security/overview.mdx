@@ -1,4 +1,4 @@
-export const metadata = { title: "Security Model", description: "Where your users' credentials travel through Courier — browser, proxy, server and API — what each layer passes on, refuses and writes down, and what to set in production.", mode: "both", updated: "2026-11-15" }
+export const metadata = { title: "Security Model", description: "Where your users' credentials travel through Courier — browser, proxy, server and API — what each layer passes on, refuses and writes down, and what to set in production.", mode: "both", updated: "2026-12-04" }
 
 ## What Courier secures, and what it leaves to your API
 
@@ -58,6 +58,8 @@ Your server makes calls with the user's session while it serves a request, and a
 ### Channels
 
 A channel's socket passes the origin rule as it opens, so a page on another site cannot open one with the user's cookies. Its first frame may add the headers a browser could not put on the handshake, and never those a browser or a proxy sets — see [Who a connection is](/docs/advanced/realtime-connections#who-a-connection-is).
+
+A connection is one user's for as long as it is open: credentials renewed on it for another user close it, and the client connects again as that user, every subscription made anew, so no channel goes on with what it opened for the one before. A channel keyed by its subscriber's user puts that user's connections alone on its topic, whatever topic a client asks for, and the topic carries an HMAC of who the user is under the cluster's secret, never the user: no id reaches the pub/sub adapter's channels, its log's keys, Studio or the server's log. See [A user's own topic](/docs/advanced/realtime#a-users-own-topic).
 
 ## AI agents
 

@@ -82,7 +82,7 @@ async function openSubscription(
      subscribing under the qualifier of someone else's. Derive the qualifier
      from what was validated instead of comparing — an honest client sends
      exactly this, and a dishonest one gets its own data. */
-  const subscribedTopic = subscriptionTopic(ctx, msg, topic, variables, resolved.topicKey);
+  const subscribedTopic = subscriptionTopic(ctx, msg, topic, variables, resolved);
   if (subscribedTopic === undefined) return;
 
   let opened: TransportOpened;

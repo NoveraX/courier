@@ -4,7 +4,7 @@ import { streamLabel } from "../../realtime/stream-label";
 import { SubscriptionHandle } from "../../realtime/subscription-handle";
 import type { Subscription } from "../../realtime/subscription-types";
 import type { SSEEvent, WSContext } from "../../realtime/types";
-import { servedTopic } from "../../realtime/ws/served-topic";
+import { servedTopic, standInConnection } from "../../realtime/ws/served-topic";
 import { generateRequestId } from "../../studio";
 import { abortableEvents } from "../../utils/abortable-events";
 import { ONCE } from "../../utils/own-options";
@@ -62,7 +62,7 @@ export async function executeDirectWSPush(
 
   const baseTopic = streamLabel(payload);
   const wsCtx: WSContext = {
-    topic: servedTopic(baseTopic, variables, topicKey),
+    topic: servedTopic(baseTopic, variables, topicKey, standInConnection()),
     variables: variables ?? {},
     connectionId: randomId(),
     meta: {},

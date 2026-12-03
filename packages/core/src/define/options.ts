@@ -1,4 +1,5 @@
 import type { Middleware, MiddlewareContext, RetryFailure } from "../middleware/types";
+import type { TopicConnection } from "../realtime/types";
 import type { EndpointSession } from "../session/types";
 import type { AgentMark } from "./agent-mark";
 import type { CacheConfig } from "./endpoint-schema";
@@ -215,5 +216,5 @@ export interface ResolvedEndpointOptions {
   readonly cancelPrevious?: boolean;
 }
 
-/** Reads a topic key from a subscriber's validated variables. */
-export type TopicKeyReader = (variables: unknown) => unknown;
+/** Reads a topic key from a subscriber's validated variables and the connection it subscribes on. */
+export type TopicKeyReader = (variables: unknown, connection: TopicConnection) => unknown;

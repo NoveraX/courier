@@ -4,6 +4,7 @@
  */
 
 import type { Transport } from "@noverax/courier";
+import type { TopicConnection } from "@noverax/courier/realtime";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { Context as HonoContext } from "hono";
 import type { BodyRefusal, RequestBody } from "./read-request-body";
@@ -47,7 +48,7 @@ export interface ChannelShape {
   /** Whether the caller may send on it: it declared what it receives */
   acceptsMessages: boolean;
   /** Reads the key the channel's subscribers share a topic by, from `.topic()` */
-  topicKey?: ((variables: unknown) => unknown) | undefined;
+  topicKey?: ((variables: unknown, connection: TopicConnection) => unknown) | undefined;
 }
 
 /** Mapping from URL path prefix to group name + endpoint resolver */

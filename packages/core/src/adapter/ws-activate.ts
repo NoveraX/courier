@@ -5,9 +5,9 @@ import { WS_DEFAULTS } from "./ws-defaults";
 import { authOkFrame } from "./ws-handshake";
 import type { WSInbox } from "./ws-inbox";
 import { wireEvents } from "./ws-lifecycle";
-import type { SocketOpening } from "./ws-open-socket";
 import type { CommandTarget } from "./ws-registry-types";
 import { sendTopicFrame } from "./ws-resume";
+import type { SocketOpening } from "./ws-socket-opening";
 
 /**
  * What the application's commands reach of a connection — closing it with

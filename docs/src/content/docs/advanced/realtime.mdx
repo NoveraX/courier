@@ -162,7 +162,7 @@ Every subscription to a channel is on a topic: the endpoint, `source.group.metho
 
 Without `.topic()`, the key is all of a subscriber's variables: subscribers share a topic only when their variables are equal. That is the safe default for a feed whose variables pick what it shows, but it splits a room into as many topics as it has members as soon as a variable belongs to one member — a nickname, a cursor colour.
 
-`.topic()` names what subscribers share a topic by. It reads the variables as the schema produced them, and returns what JSON can carry. In the channel above, everyone in room `r1` is on one topic, so a broadcast reaches all of them, while each keeps its own `nick` in `v` and `ctx.variables`. A key that throws ends that subscription with code `5000`.
+`.topic()` names what subscribers share a topic by. It reads the variables as the schema produced them, and returns what JSON can carry. In the channel above, everyone in room `r1` is on one topic, so a broadcast reaches all of them, while each keeps its own `nick` in `v` and `ctx.variables`. A key that throws ends that subscription: with the code and message of a `RealtimeError` it throws, and with code `5000` for anything else.
 
 On one connection, subscriptions whose key is equal are one subscription. Channels of one caller called with equal variables share it: the first one's subscribe opens it and the server runs it once, so a channel called once it runs hears what is sent from then on, not the snapshot `onJoin` or the generator sent before. Keep what a channel shows where every component that shows it reads it, or read the snapshot with a query. Channels whose variables differ but whose key is equal subscribe each: the newer subscribe replaces the older, whose `onLeave` runs, both channels receive what is sent on the topic, and after a reconnect the subscription is made again with the newer one's variables. Two browsers, or two tabs, are two connections.
 
@@ -171,6 +171,47 @@ On one connection, subscriptions whose key is equal are one subscription. Channe
 <Callout variant="info" title="How a topic reads">
   The key is canonical JSON — `api.chat.room#{"room":"r1"}` — so every distinct key is a topic of its own. `qualifyTopic` from `@noverax/courier/realtime` builds a topic for `broadcastToTopic` on the server's connection registry.
 </Callout>
+
+### A user's own topic
+
+`.topic()` reads the connection a subscriber subscribes on too: `connection.identity` is a key of the connection's user, which the server makes of what its [`identity`](/docs/advanced/realtime-connections#who-a-connection-is) read when it admitted the connection — never of anything the client sends. A topic keyed by it is the user's own: each of their connections is on it, on every replica, and no one else's is, whatever topic a client asks for.
+
+```ts title="api/account.ts"
+import { courier, defineGroup } from "@noverax/courier/define"
+import { z } from "zod"
+
+const { channel } = courier()
+const Notice = z.object({ text: z.string() })
+const Draft = z.object({ text: z.string() })
+
+export const account = defineGroup({
+  prefix: "account",
+  endpoints: {
+    // Each user's notifications: nothing is sent as it joins; what the server publishes reaches it
+    inbox: channel
+      .response(Notice)
+      .topic((_, connection) => connection.identity)
+      .implement(async function* (ctx) {
+        await new Promise((ended) => ctx.signal.addEventListener("abort", ended))
+      }),
+    // Each user's draft in a room, on every tab of theirs: the room and the user together
+    draft: channel
+      .variables(z.object({ room: z.string() }))
+      .topic((v, connection) => ({ room: v.room, user: connection.identity }))
+      .send(Draft)
+      .response(Draft)
+      .implement(() => ({
+        onMessage(ctx, draft) {
+          ctx.broadcast(ctx.topic, draft)
+        },
+      })),
+  },
+})
+```
+
+The key is HMAC-SHA-256 of who the user is, in hex, under the handler's `cluster.secret`, so the topic reads `api.account.inbox#"3f9a…"`: the user is not in it, nor in the pub/sub adapter's channels, its log's keys, Studio or the server's log. Every replica has to make a user's key alike, so a handler with a `pubsub` adapter takes `identity` only with the `cluster.secret` its replicas share — see [Signing the commands](/docs/deployment/replication#signing-the-commands) — and one without throws `ConfigurationError("IDENTITY_SECRET_REQUIRED")` when it is made. A handler with neither draws a key of its own as it is made, so its users' topics change when it restarts, and a position a client counted before a restart is not applied.
+
+A connection of no one is refused the subscription with `4401` "A personal channel needs a signed-in connection" — the code the `close` listener above signs in again on — and the server logs it as any refusal. On a handler without `identity`, the subscription fails with `5000`, and the server's log names the option. Credentials renewed for another user [make a new connection](/docs/advanced/realtime-connections#who-a-connection-is), whose channels subscribe again on the new user's topics. On a [mock server](/docs/studio/mock-servers), which admits no one, each socket is a user of its own, and so is each subscription Studio runs in its process.
 
 ## What a channel sends
 

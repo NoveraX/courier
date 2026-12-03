@@ -5,6 +5,7 @@ import type {
   ChannelHandlers,
   SSEContext,
   SSEEvent,
+  TopicConnection,
   TopicKey,
   WSPushHandler,
 } from "../realtime/types";
@@ -621,14 +622,17 @@ export interface ChannelBuilder<
    * `ctx.broadcast(ctx.topic, …)` reaches every one of them, while each
    * keeps its own variables in `ctx.variables`. Without a key, every
    * distinct set of variables is a topic of its own. The key is read from
-   * the variables as the schema produced them.
+   * the variables as the schema produced them, and from the connection the
+   * subscriber subscribes on: `connection.identity`, a key of its user that
+   * the server derives from what the handler's `identity` read, makes a
+   * topic of the user's own, whatever the client sends.
    *
    * On one connection, subscriptions whose key is equal are one
    * subscription: the newer subscribe replaces the older, whose `onLeave`
    * runs. It applies to a channel this process serves, so it is named
    * before `.implement()`.
    *
-   * @param key - Reads the topic key from a subscriber's variables
+   * @param key - Reads the topic key from a subscriber's variables and its connection
    * @returns The builder, keyed
    *
    * @example
@@ -639,10 +643,18 @@ export interface ChannelBuilder<
    *   .implement((v) => ({
    *     onMessage: (ctx, m) => ctx.broadcast(ctx.topic, { from: v.nick, text: m.text }),
    *   }));
+   *
+   * // Each user's own notifications, on every connection of theirs
+   * channel
+   *   .response(notice)
+   *   .topic((_, connection) => connection.identity)
+   *   .implement(async function* (ctx) {
+   *     await new Promise((ended) => ctx.signal.addEventListener("abort", ended));
+   *   });
    * ```
    */
   topic(
-    key: (variables: TVariablesOut) => TopicKey,
+    key: (variables: TVariablesOut, connection: TopicConnection) => TopicKey,
   ): ChannelBuilder<TResponse, TVariables, TVariablesOut, TSend, TExpose>;
   /** Where the channel is, when another process serves it; see `HttpBuilder` for its path's parameters. */
   connect<TPath extends string = "">(

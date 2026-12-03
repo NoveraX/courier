@@ -1,5 +1,5 @@
 import { parseWSTopic } from "@noverax/courier/internal";
-import { qualifyTopic, unqualifyTopic } from "@noverax/courier/realtime";
+import { qualifyTopic, type TopicConnection, unqualifyTopic } from "@noverax/courier/realtime";
 
 /** The endpoint a proxy subscription's topic names. */
 export interface ProxyTopic {
@@ -32,7 +32,8 @@ export function parseProxyTopic(topic: string): ProxyTopic | undefined {
 
 /**
  * The topic a subscription is served under: its base, keyed by what a
- * `.topic()` reader takes from the checked variables, or by the variables.
+ * `.topic()` reader takes from the checked variables and the socket's
+ * connection, or by the variables.
  *
  * A Courier server derives the key from what it validated rather than trust
  * the one the client sent, and says so with `renamed` when the two differ.
@@ -40,18 +41,20 @@ export function parseProxyTopic(topic: string): ProxyTopic | undefined {
  * @param base - The topic without its key
  * @param variables - The subscription's checked variables
  * @param topicKey - The channel's `.topic()` reader, if it has one
+ * @param connection - The socket, as the reader reads its user
  * @returns The topic
  * @throws Whatever the reader throws
  * @example
  * ```ts
- * servedTopic("shop.chat.room", { room: "r1", user: "ada" }, (v) => ({ room: v.room }));
+ * servedTopic("shop.chat.room", { room: "r1", user: "ada" }, (v) => ({ room: v.room }), socket.connection);
  * // → 'shop.chat.room#{"room":"r1"}'
  * ```
  */
 export function servedTopic(
   base: string,
   variables: unknown,
-  topicKey: ((variables: unknown) => unknown) | undefined,
+  topicKey: ((variables: unknown, connection: TopicConnection) => unknown) | undefined,
+  connection: TopicConnection,
 ): string {
-  return qualifyTopic(base, topicKey ? topicKey(variables) : variables);
+  return qualifyTopic(base, topicKey ? topicKey(variables, connection) : variables);
 }

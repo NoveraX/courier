@@ -19,8 +19,9 @@
  * come out some tens of bytes apart on another machine — up to 69 gzipped
  * so far — which the rule's 1 % of room covers. Should CI ever measure
  * more, the budget goes up as any budget does: in a commit of its own
- * that says why. A new release goes in a commit of its own, with what it
- * measures.
+ * that says why. Each run tells what each page measured, as a notice on
+ * its job, so a budget comes down by the rule from what CI measured too. A
+ * new release goes in a commit of its own, with what it measures.
  */
 
 const DEFINE = `import { courier, defineApi, defineGroup } from "@noverax/courier/define";
@@ -43,21 +44,21 @@ export const SCENARIOS = [
       esbuild: [12.3, 5.1],
       webpack: [12.1, 5],
       vite: [12.2, 5],
-      "next-16": [16.5, 6.7],
-      "next-15-turbopack": [19.5, 7.4],
-      "next-16-webpack": [16, 6.5],
+      "next-16": [12.7, 5.4],
+      "next-15-turbopack": [15.2, 5.9],
+      "next-16-webpack": [12.3, 5.3],
     },
   },
   {
     name: "direct caller",
     code: `${DEFINE}\nimport { createCaller } from "@noverax/courier/client";\ncreateCaller(api).users.getAll().then(console.log);`,
     budget: {
-      esbuild: [84.4, 30.5],
-      webpack: [86.5, 30.2],
-      vite: [84, 29.6],
-      "next-16": [85.8, 30.8],
-      "next-15-turbopack": [100.9, 33.9],
-      "next-16-webpack": [82.8, 29.5],
+      esbuild: [79.1, 28.9],
+      webpack: [81, 28.6],
+      vite: [77.8, 28],
+      "next-16": [79.2, 29.1],
+      "next-15-turbopack": [94.4, 32.3],
+      "next-16-webpack": [76, 27.7],
     },
   },
   {
@@ -67,9 +68,9 @@ export const SCENARIOS = [
       esbuild: [40.4, 15.2],
       webpack: [38.5, 14.3],
       vite: [37.3, 14],
-      "next-16": [41.3, 15.6],
-      "next-15-turbopack": [48, 17],
-      "next-16-webpack": [39, 14.9],
+      "next-16": [40.8, 15.5],
+      "next-15-turbopack": [47.5, 16.9],
+      "next-16-webpack": [38.9, 14.9],
     },
   },
   {
@@ -79,21 +80,21 @@ export const SCENARIOS = [
       esbuild: [43.7, 16.5],
       webpack: [41.3, 15.4],
       vite: [41.4, 15.4],
-      "next-16": [43.8, 16.6],
-      "next-15-turbopack": [50.6, 18.1],
-      "next-16-webpack": [41.9, 15.9],
+      "next-16": [43.3, 16.4],
+      "next-15-turbopack": [50, 17.9],
+      "next-16-webpack": [41.4, 15.8],
     },
   },
   {
     name: "React Query hooks, direct",
     code: `${DEFINE}\nimport { createQueryCaller } from "@noverax/courier-react";\nexport const q = createQueryCaller(api);`,
     budget: {
-      esbuild: [89.5, 32.4],
-      webpack: [91.3, 32.1],
-      vite: [88.7, 31.2],
-      "next-16": [90.1, 32.1],
-      "next-15-turbopack": [105.4, 35.9],
-      "next-16-webpack": [87.1, 31.1],
+      esbuild: [84.1, 30.8],
+      webpack: [85.8, 30.5],
+      vite: [82.4, 29.6],
+      "next-16": [83.5, 30.5],
+      "next-15-turbopack": [99, 33.8],
+      "next-16-webpack": [80.2, 29.2],
     },
   },
 ];

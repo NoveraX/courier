@@ -1,5 +1,28 @@
 import { isReadableStream } from "../utils/is-readable-stream";
-import type { MiddlewareResponse } from "./types";
+import type { MiddlewareContext, MiddlewareResponse } from "./types";
+
+/**
+ * Whether a call's answer could be shared with a later identical one: a
+ * read over HTTP whose caller takes the answer whole.
+ *
+ * @param ctx - The call's context
+ * @returns Whether the cache may answer it, and keep its answer
+ * @example
+ * ```ts
+ * if (!isCacheable(ctx)) return next();
+ * ```
+ */
+export function isCacheable(ctx: MiddlewareContext): boolean {
+  /* A stream or a channel runs its chain as it opens, for the headers its middleware add: it has
+     no answer to keep, and one given from the store would leave out the middleware after it. */
+  if (ctx.transport !== undefined && ctx.transport !== "http") return false;
+  /* A call that reads its answer as it comes asks for the body unread, which no record is. */
+  if (ctx.stream) return false;
+  if (ctx.kind === "mutation") return false;
+  /* A request the session makes is made for the cookies its answer sets. */
+  if (ctx.purpose !== undefined) return false;
+  return true;
+}
 
 /**
  * Whether an answer can be replayed without belonging to whoever earned it:

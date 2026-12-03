@@ -3,9 +3,9 @@ import { HTTPError } from "../errors/http-error";
 import { createLogger } from "../logger";
 import type { CacheInvalidateReason } from "../studio/hooks-proxy-cache";
 import { answersOf, type CallAnswers } from "../utils/call-answers";
-import { isStorable } from "./cache-answer";
+import { isCacheable, isStorable } from "./cache-answer";
 import { bodyOf } from "./cache-body";
-import { clearStore, type Flight, land, takeOff } from "./cache-clear";
+import { aim, clearStore, type Flight, land, takeOff } from "./cache-clear";
 import { fetchingMiss, type MissesInFlight, waitForMiss } from "./cache-in-flight";
 import { bodyFor, forget, keptRecord } from "./cache-kept";
 import { cacheKey, credentialHeaders } from "./cache-key";
@@ -15,7 +15,7 @@ import { nameOf, sentAsKeyed, sentWith, warnSessionInPublic } from "./cache-said
 import { aged, failureName, isGone, mayStandIn } from "./cache-stale";
 import { deleteFrom, readFrom, writeTo } from "./cache-store";
 import type { CacheMiddleware, CacheOptions } from "./cache-types";
-import type { MiddlewareContext, MiddlewareResponse } from "./types";
+import type { MiddlewareContext, MiddlewareResponse, NextFn } from "./types";
 
 const log = createLogger("Middleware");
 
@@ -56,7 +56,8 @@ interface Served {
  *
  * Its `clear` deletes what its store keeps: every record, a partition's, or
  * those a test picks by what their key names — what a sign-out deletes —
- * and a call under way keeps nothing it brings back for a record cleared.
+ * and a call under way, from its start, keeps nothing it brings back for a
+ * record cleared and gives nothing it read of one.
  *
  * @param options - Partitioning, lifetime and store for the cache
  * @returns The middleware, to place on a source or an endpoint, with `clear`
@@ -96,8 +97,26 @@ export function cacheMiddleware(options: CacheOptions): CacheMiddleware {
       warnSessionInPublic(ctx);
       return next();
     }
+    /* Watched from its start, before its key is known: a clear that runs while the call is under
+       way — a sign-out — leaves it nothing it read of the record to give and nothing to keep. */
+    const flight = takeOff(storage);
+    try {
+      return await serve(ctx, next, flight);
+    } finally {
+      land(storage, flight);
+    }
+  };
+  return { name: "cache", phase: "wrap", handler, clear: (which) => clearStore(storage, which) };
+
+  /* A call the cache answers from its record or another call's miss, or sends on to keep its answer. */
+  async function serve(
+    ctx: MiddlewareContext,
+    next: NextFn,
+    flight: Flight,
+  ): Promise<MiddlewareResponse> {
     const key = await cacheKey(ctx, scope);
     if (key === undefined) return next();
+    aim(flight, key);
     const answers = answersOf(ctx);
     const requestId = ctx._requestId ?? `${ctx.source}:${ctx.group ?? ""}:${ctx.method}`;
     /* With no session of the API's, a "session" partition is named by the credentials at the
@@ -113,7 +132,8 @@ export function cacheMiddleware(options: CacheOptions): CacheMiddleware {
     const kept = await keptRecord(storage, key);
     if (kept && Date.now() - kept.storedAt < ttl) {
       const hit = await answerFor(kept, answers);
-      if (typeof hit === "object") return given(served, hit, kept, false);
+      /* What was read of a record cleared since is no answer: the call goes on to the API. */
+      if (typeof hit === "object" && !flight.cleared) return given(served, hit, kept, false);
       if (hit === "unreadable") await forget(storage, key, "unreadable");
     }
 
@@ -122,7 +142,7 @@ export function cacheMiddleware(options: CacheOptions): CacheMiddleware {
     const pending = inFlight.get(key);
     const shared = pending && (await waitForMiss(pending, ctx.signal));
     const sharedAnswer = shared && (await answerFor(shared, answers));
-    if (shared && typeof sharedAnswer === "object")
+    if (shared && typeof sharedAnswer === "object" && !flight.cleared)
       return given(served, sharedAnswer, shared, false);
 
     studioHooksHere().onCacheMiss?.({ requestId, key, timestamp: Date.now() });
@@ -134,7 +154,6 @@ export function cacheMiddleware(options: CacheOptions): CacheMiddleware {
         answers.standIns.push((failure) => standIn(served, failure));
       }
     }
-    const flight = takeOff(storage, key);
     const answered = next();
     /* Never fails: a failed call is answered by its own failure, once what it changed is kept. */
     const stored = answered
@@ -145,13 +164,11 @@ export function cacheMiddleware(options: CacheOptions): CacheMiddleware {
       .catch((error: unknown) => void log.debug("A cache could not keep an answer", error));
     if (pending === undefined) fetchingMiss(inFlight, key, stored);
     const record = await stored;
-    land(storage, flight);
     const response = await answered;
     if (record) studioHooksHere().onCacheStore?.({ requestId, key, ttl, timestamp: Date.now() });
 
     return response;
-  };
-  return { name: "cache", phase: "wrap", handler, clear: (which) => clearStore(storage, which) };
+  }
 
   /* The record kept of an answer, once the store kept it; nothing for one it may not keep. */
   async function keep(
@@ -222,17 +239,4 @@ function given(
   const age = Date.now() - record.storedAt;
   studioHooksHere().onCacheHit?.({ requestId, key, age, stale, timestamp: Date.now() });
   return aged(answer, record.storedAt);
-}
-
-/** A call whose answer could be shared with a later identical one. */
-function isCacheable(ctx: MiddlewareContext): boolean {
-  /* A stream or a channel runs its chain as it opens, for the headers its middleware add: it has
-     no answer to keep, and one given from the store would leave out the middleware after it. */
-  if (ctx.transport !== undefined && ctx.transport !== "http") return false;
-  /* A call that reads its answer as it comes asks for the body unread, which no record is. */
-  if (ctx.stream) return false;
-  if (ctx.kind === "mutation") return false;
-  /* A request the session makes is made for the cookies its answer sets. */
-  if (ctx.purpose !== undefined) return false;
-  return true;
 }

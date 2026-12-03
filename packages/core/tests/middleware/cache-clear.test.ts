@@ -1,10 +1,11 @@
 /**
  * A cache's `clear` deletes what its store keeps — every record, a
  * partition's, or those a test picks by what their key names — and no key a
- * cache did not write; a call under way when its record is cleared keeps
- * nothing it brings back, so a sign-out leaves no answer of the user's
- * behind, and no failure after it is answered with one. A store that fails
- * fails the clear, so the application may try again.
+ * cache did not write; a call under way when its record is cleared — from
+ * its start, before its key is known too — keeps nothing it brings back and
+ * is answered with nothing it read of the record, so a sign-out leaves no
+ * answer of the user's behind, and no failure after it is answered with one.
+ * A store that fails fails the clear, so the application may try again.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -18,6 +19,7 @@ import {
   type CacheRecord,
   type CacheStore,
   cacheMiddleware,
+  type Middleware,
 } from "../../src/middleware";
 import { studioHooks } from "../../src/studio";
 import { sendJson, startUpstream, type Upstream } from "../helpers/middleware-upstream";
@@ -46,18 +48,66 @@ async function books(failing: () => boolean = () => false): Promise<Upstream> {
   return upstream;
 }
 
-function library(url: string, cache: CacheMiddleware) {
+function library(url: string, cache: CacheMiddleware, before: Middleware[] = []) {
   return createCaller(
     defineApi({
       name: "library",
       baseURL: url,
-      middleware: [cache],
+      middleware: [...before, cache],
       endpoints: {
         book: endpoint.get("book").variables<{ id: number }>().response(Book),
         shelf: endpoint.get("shelf").response(Book),
       },
     }),
   );
+}
+
+/**
+ * A store over a map whose reads, once `hold` is called, wait after reading
+ * until `release`: a read that answers with what the map held before a clear
+ * that ran in the meantime.
+ */
+function heldReads(map = new Map<string, CacheRecord>()) {
+  let holding = false;
+  let release: () => void = () => undefined;
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let read: () => void = () => undefined;
+  const reading = new Promise<void>((resolve) => {
+    read = resolve;
+  });
+  const storage: CacheStore = {
+    get: async (key) => {
+      const record = map.get(key);
+      if (holding) {
+        read();
+        await released;
+      }
+      return record;
+    },
+    set: (key, record) => void map.set(key, record),
+    delete: (key) => map.delete(key),
+    keys: () => map.keys(),
+  };
+  const hold = () => {
+    holding = true;
+  };
+  return { map, storage, reading, release, hold };
+}
+
+/** A middleware before the cache that runs `entered` once the cache has the call. */
+function entering(entered: () => void, headers: Record<string, string> = {}): Middleware {
+  return {
+    name: "entering",
+    phase: "wrap",
+    handler: (ctx, next) => {
+      for (const [name, value] of Object.entries(headers)) ctx.headers.set(name, value);
+      const answered = next();
+      entered();
+      return answered;
+    },
+  };
 }
 
 describe("clear", () => {
@@ -204,6 +254,89 @@ describe("clear", () => {
 
     expect(await call).toEqual({ title: "Book 1" });
     expect(map.size).toBe(0);
+  });
+
+  it("answers a call under way with nothing it read of a record it deleted", async () => {
+    const { map, storage, reading, release, hold } = heldReads();
+    let answers = 0;
+    upstream = await startUpstream((_req, res) => {
+      answers += 1;
+      sendJson(res, 200, { title: `Book 1, answer ${answers}` });
+    });
+    const cache = cacheMiddleware({ scope: "public", storage });
+    const client = library(upstream.url, cache);
+    await client.book({ id: 1 });
+    hold();
+    const call = client.book({ id: 1 });
+    await reading;
+
+    await cache.clear();
+    release();
+
+    expect(await call).toEqual({ title: "Book 1, answer 2" });
+    expect(map.size).toBe(0);
+  });
+
+  it("keeps nothing a call brings back when it cleared as the call read its record", async () => {
+    const { map, storage, reading, release, hold } = heldReads();
+    const { url } = await books();
+    const cache = cacheMiddleware({ scope: "public", storage });
+    hold();
+    const call = library(url, cache).book({ id: 1 });
+    await reading;
+
+    await cache.clear();
+    release();
+
+    expect(await call).toEqual({ title: "Book 1" });
+    expect(map.size).toBe(0);
+  });
+
+  it("keeps nothing a call brings back when it cleared before the call's key was known", async () => {
+    const storage = new Map<string, CacheRecord>();
+    const { url } = await books();
+    const cache = cacheMiddleware({ scope: "session", storage });
+    let entered: () => void = () => undefined;
+    const inCache = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    /* Signed in: the call's key waits for the digest of its credentials. */
+    const signedIn = entering(entered, { authorization: "Bearer ann" });
+    const call = library(url, cache, [signedIn]).book({ id: 1 });
+    await inCache;
+
+    await cache.clear();
+
+    expect(await call).toEqual({ title: "Book 1" });
+    expect(storage.size).toBe(0);
+  });
+
+  it("keeps nothing a call that waited for another's miss brings back", async () => {
+    const storage = new Map<string, CacheRecord>();
+    let answer: () => void = () => undefined;
+    const answering = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    upstream = await startUpstream((_req, res) => {
+      void answering.then(() => sendJson(res, 200, { title: "Book 1" }));
+    });
+    let entered = 0;
+    const cache = cacheMiddleware({ scope: "public", storage });
+    const counted = entering(() => {
+      entered += 1;
+    });
+    const client = library(upstream.url, cache, [counted]);
+    const first = client.book({ id: 1 });
+    await vi.waitFor(() => expect(upstream?.seen).toHaveLength(1));
+    const second = client.book({ id: 1 });
+    await vi.waitFor(() => expect(entered).toBe(2));
+
+    await cache.clear();
+    answer();
+
+    expect(await Promise.all([first, second])).toEqual([{ title: "Book 1" }, { title: "Book 1" }]);
+    expect(upstream.seen).toHaveLength(2);
+    expect(storage.size).toBe(0);
   });
 
   it("leaves nothing to stand in for a failure after it", async () => {

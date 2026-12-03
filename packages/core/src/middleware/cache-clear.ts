@@ -23,39 +23,64 @@ export interface CacheKey {
 /** Which records a clear deletes: every one, a partition's, or those a test picks by their key. */
 export type CacheClearing = string | ((key: CacheKey) => boolean) | undefined;
 
-/** A key watched for clears: a miss under way, or a stand-in reading its record. */
+/** A call watched for clears, from its start: one the cache serves, or a stand-in reading its record. */
 export interface Flight {
-  readonly key: string;
+  /** The record's key, once the call knows it */
+  key: string | undefined;
   cleared: boolean;
+  /* The clears that ran before the key was known, asked once it is. */
+  readonly unaimed: Covers[];
 }
+
+/* Whether a clear covers a record, by its key. */
+type Covers = (key: string) => boolean;
 
 /* What is under way in a store, whichever cache keeps records in it: the flights, which a clear
    marks, and the clears, which mark a flight that takes off while they run. */
 interface UnderWay {
   readonly flights: Set<Flight>;
-  readonly clearing: Set<(key: string) => boolean>;
+  readonly clearing: Set<Covers>;
 }
 
 const underWay = new WeakMap<CacheStore, UnderWay>();
 
 /**
- * Watch a key for clears from now on: one that runs now, or starts before
- * `land`, and covers the key marks the flight cleared. A miss keeps nothing
- * once its flight is, and a stand-in gives nothing.
+ * Watch a call for clears from now on: one that runs now, or starts before
+ * `land`, and covers the call's key marks the flight cleared — once the key
+ * is known, when it is not yet. A call whose flight is cleared keeps nothing
+ * it brings back and gives nothing it read of the record.
  *
- * @param storage - The store the key is in
- * @param key - The record's key
- * @returns The flight, for its `cleared` to be asked and `land` to end it
+ * @param storage - The store the call's record is in
+ * @param key - The record's key, when it is known already
+ * @returns The flight, for `aim` to give it its key, its `cleared` to be asked and `land` to end it
  * @example
  * ```ts
- * const flight = takeOff(storage, key);
+ * const flight = takeOff(storage);
  * ```
  */
-export function takeOff(storage: CacheStore, key: string): Flight {
+export function takeOff(storage: CacheStore, key?: string): Flight {
   const here = underWayIn(storage);
-  const flight: Flight = { key, cleared: [...here.clearing].some((covers) => covers(key)) };
+  const flight: Flight = { key: undefined, cleared: false, unaimed: [...here.clearing] };
   here.flights.add(flight);
+  if (key !== undefined) aim(flight, key);
   return flight;
+}
+
+/**
+ * Give a flight the key its call now knows: a clear that ran since it took
+ * off, and covers the key, marks it cleared.
+ *
+ * @param flight - The flight
+ * @param key - The record's key
+ * @example
+ * ```ts
+ * aim(flight, await cacheKey(ctx, scope));
+ * ```
+ */
+export function aim(flight: Flight, key: string): void {
+  flight.key = key;
+  if (flight.unaimed.some((covers) => covers(key))) flight.cleared = true;
+  flight.unaimed.length = 0;
 }
 
 /**
@@ -74,8 +99,8 @@ export function land(storage: CacheStore, flight: Flight): void {
 
 /**
  * Delete the records a store keeps that a clearing covers, Studio told of
- * each; the flights it covers are marked cleared. A key no cache wrote is
- * left alone.
+ * each; the flights it covers are marked cleared, and one whose key is not
+ * known yet once it is. A key no cache wrote is left alone.
  *
  * @param storage - The store
  * @param which - Every record, a partition's, or those a test picks
@@ -87,7 +112,7 @@ export function land(storage: CacheStore, flight: Flight): void {
  * ```
  */
 export async function clearStore(storage: CacheStore, which: CacheClearing): Promise<void> {
-  const covers = (key: string): boolean => {
+  const covers: Covers = (key) => {
     const named = keyOf(key);
     if (named === undefined) return false;
     if (typeof which === "function") return which(named);
@@ -96,7 +121,10 @@ export async function clearStore(storage: CacheStore, which: CacheClearing): Pro
   const here = underWayIn(storage);
   here.clearing.add(covers);
   try {
-    for (const flight of here.flights) if (covers(flight.key)) flight.cleared = true;
+    for (const flight of here.flights) {
+      if (flight.key === undefined) flight.unaimed.push(covers);
+      else if (covers(flight.key)) flight.cleared = true;
+    }
     for (const key of await keysOf(storage)) {
       if (!covers(key)) continue;
       await storage.delete(key);

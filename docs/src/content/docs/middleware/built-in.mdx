@@ -520,7 +520,7 @@ await personal.clear((key) => key.source === "billing")
 await personal.clear()
 ```
 
-A call still under way for a record cleared keeps nothing it brings back, even one whose record a store on disk was writing as the clear began, and no failure after the clear is answered with a record it deleted: a sign-out leaves no answer of the user's behind. `clear` resolves once each record is deleted, and rejects with what the store failed with, listing its keys or deleting one, so the application may try again. A key no cache wrote is left alone, and a record another cache sharing the store kept is cleared too: records belong to the store, not to the cache that wrote them. Studio is told of each record cleared.
+A call still under way for a record cleared keeps nothing it brings back — one that had only begun, its key or its record still being read, as much as one whose record a store on disk was writing as the clear began — and is answered with nothing it read of the record, which it asks the API for instead; no failure after the clear is answered with a record it deleted: a sign-out leaves no answer of the user's behind. `clear` resolves once each record is deleted, and rejects with what the store failed with, listing its keys or deleting one, so the application may try again. A key no cache wrote is left alone, and a record another cache sharing the store kept is cleared too: records belong to the store, not to the cache that wrote them. Studio is told of each record cleared.
 
 A `"session"` partition is named by the credentials a call carries, so a renewed token or a new session starts another, and the old one's records stay until they expire; `clear((key) => key.partition.startsWith("session:"))` deletes them all.
 

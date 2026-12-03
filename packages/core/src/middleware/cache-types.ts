@@ -65,10 +65,11 @@ export interface CacheMiddleware extends WrapMiddleware {
   /**
    * Delete records the cache's store keeps: every one, with no argument; a
    * partition's, named as the scope names it; or those a test picks by what
-   * their key names. A call under way keeps nothing it brings back for a
-   * record cleared, and no failure after it is answered with one, so a
-   * sign-out leaves no answer of the user's behind. A key no cache wrote is
-   * left alone; a record another cache sharing the store kept is cleared too.
+   * their key names. A call under way, from its start, keeps nothing it
+   * brings back for a record cleared and is answered with nothing it read of
+   * one, and no failure after the clear is answered with one, so a sign-out
+   * leaves no answer of the user's behind. A key no cache wrote is left
+   * alone; a record another cache sharing the store kept is cleared too.
    *
    * @param which - A partition, or a test of a record's key
    * @returns Once each record is deleted

@@ -248,6 +248,7 @@
       "SourceWebSocket",
       "StreamedUpload",
       "TimeoutScope",
+      "TopicOfOptions",
       "Transport",
       "TransportOptions",
       "TypedClient",

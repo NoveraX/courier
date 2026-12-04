@@ -6,7 +6,15 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { measured, percentiles, report, settledResidentMb, statTicks, times } from "./metrics.mjs";
+import {
+  measured,
+  percentiles,
+  report,
+  runningResidentMb,
+  settledResidentMb,
+  statTicks,
+  times,
+} from "./metrics.mjs";
 
 describe("a figure", () => {
   it("is within its budget at or under it, or at or over it where more is better", () => {
@@ -146,6 +154,21 @@ describe("a process's memory once a burst of work is over", () => {
     expect(studio.reads()).toBe(63);
   });
 
+  it("waits while it gives memory back a little at a time, though no half second falls a megabyte", async () => {
+    /* Half a megabyte every half second for thirty seconds, then nothing more. */
+    const studio = reading([
+      ...Array.from({ length: 60 }, (_, tick) => [300 - tick / 2, 0]),
+      ...phases([270, 30, 0]),
+    ]);
+
+    expect(await settledResidentMb(1, studio)).toEqual({
+      mb: 270,
+      rightAfterMb: 300,
+      afterMs: 30_000,
+    });
+    expect(studio.reads()).toBe(97);
+  });
+
   it("is the lowest it came to in a minute when it never goes quiet", async () => {
     const studio = reading(Array.from({ length: 150 }, (_, at) => [500 - 2 * at, at / 4]));
 
@@ -172,5 +195,47 @@ describe("a process's memory once a burst of work is over", () => {
       afterMs: 0,
     });
     expect(studio.reads()).toBe(37);
+  });
+
+  it("fails when the process ends before it settles", async () => {
+    let reads = 0;
+    const read = () => {
+      reads++;
+      if (reads > 4) throw new Error("Process 1 has ended");
+      return 300;
+    };
+
+    await expect(
+      settledResidentMb(1, { read, cpu: () => 0, sleep: async () => {} }),
+    ).rejects.toThrow("Process 1 has ended");
+  });
+});
+
+describe("a running process's memory", () => {
+  /* ps answering for one process with `line`, or finding none, as for a process that has ended
+     and been waited for: it exits with 1 and prints nothing. */
+  const printing = (line) => () => line;
+  const findingNone = () => {
+    throw Object.assign(new Error("Command failed: ps -o stat=,rss= -p 7"), { status: 1 });
+  };
+
+  it("is what ps reads for it, in megabytes", () => {
+    expect(runningResidentMb(7, { ps: printing("Ss      204800\n") })).toBe(200);
+  });
+
+  it("is refused once the process has ended, waited for or a zombie holding nothing", () => {
+    expect(() => runningResidentMb(7, { ps: findingNone })).toThrow("Process 7 has ended");
+    expect(() => runningResidentMb(7, { ps: printing("Z        0\n") })).toThrow(
+      "Process 7 has ended",
+    );
+  });
+
+  it("lets any other failure of ps through", () => {
+    const failure = Object.assign(new Error("spawn ps ENOENT"), { code: "ENOENT" });
+    const ps = () => {
+      throw failure;
+    };
+
+    expect(() => runningResidentMb(7, { ps })).toThrow(failure);
   });
 });

@@ -122,12 +122,15 @@ export function residentMb(pids) {
  * before decides, and a process still at work gives nothing back. It is read
  * every half second from the end of the work, with the processor time the
  * process uses, until for `quietMs` — two rounds of that clock and more — it
- * has neither fallen by more than a megabyte nor used more than `busyShare`
- * of a core in any half second; for at most `mostMs`.
+ * has stayed within a megabyte of what it held as that time began, however
+ * little it gives back at a time, and used no more than `busyShare` of a core
+ * in any half second; for at most `mostMs`. A process that ends meanwhile has
+ * no such figure, and fails the measurement.
  *
  * @param {number} pid - The process
  * @param {{ quietMs?: number, mostMs?: number, everyMs?: number, busyShare?: number, read?: (pid: number) => number, cpu?: (pid: number) => number, sleep?: (ms: number) => Promise<void> }} [options] - How long it must stay quiet, how long to wait at most, how often to read it and what share of a core is work; how to read its memory and its processor time and how to wait, for a test
- * @returns {Promise<{ mb: number, rightAfterMb: number, afterMs: number }>} The lowest reading in megabytes, the first, and how long after the first it last fell by more than a megabyte
+ * @returns {Promise<{ mb: number, rightAfterMb: number, afterMs: number }>} The lowest reading in megabytes, the first, and how long after the first it last fell more than a megabyte below what it held as its quiet began
+ * @throws {Error} When the process ends before its memory settles
  * @example
  * ```js
  * await settledResidentMb(studio.pid); // { mb: 195.4, rightAfterMb: 363.4, afterMs: 9000 }
@@ -140,13 +143,14 @@ export async function settledResidentMb(
     mostMs = 60_000,
     everyMs = 500,
     busyShare = 0.2,
-    read = (one) => residentMb([one]),
+    read = (one) => runningResidentMb(one),
     cpu = (one) => cpuSeconds([one]),
     sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   } = {},
 ) {
   const rightAfterMb = read(pid);
   let mb = rightAfterMb;
+  let quietMb = rightAfterMb;
   let used = cpu(pid);
   let afterMs = 0;
   let quietFrom = 0;
@@ -154,16 +158,52 @@ export async function settledResidentMb(
     await sleep(everyMs);
     const now = read(pid);
     const usedNow = cpu(pid);
-    /* A megabyte either way is the process's own bookkeeping, not memory given back; what is
-       given back may be followed by more, a round of the clock later. */
-    if (now < mb - 1) afterMs = quietFrom = at;
+    /* A megabyte either way is the process's own bookkeeping, not memory given back, and what
+       is given back a little at a time adds up: a fall is counted from what the process held as
+       its quiet began. What is given back may be followed by more, a round of the clock later. */
+    const fell = now < quietMb - 1;
     /* A process at work allocates, and V8 waits for it to stop before it gives anything back. */
-    if (usedNow - used > (busyShare * everyMs) / 1000) quietFrom = at;
+    const busy = usedNow - used > (busyShare * everyMs) / 1000;
+    if (fell) afterMs = at;
+    if (fell || busy) {
+      quietFrom = at;
+      quietMb = now;
+    }
     used = usedNow;
     mb = Math.min(mb, now);
     if (at - quietFrom >= quietMs) break;
   }
   return { mb, rightAfterMb, afterMs };
+}
+
+/**
+ * The resident memory of a process that is still running. `ps` finds no
+ * process once one has ended and been waited for, and before that shows it
+ * holding nothing, a zombie: neither is a figure of what it holds.
+ *
+ * @param {number} pid - The process
+ * @param {{ ps?: (args: string[]) => string }} [options] - How to run `ps` and read what it prints, for a test
+ * @returns {number} Megabytes
+ * @throws {Error} When the process has ended
+ * @example
+ * ```js
+ * runningResidentMb(studio.pid); // 204.6
+ * ```
+ */
+export function runningResidentMb(
+  pid,
+  { ps = (args) => execFileSync("ps", args, { encoding: "utf8" }) } = {},
+) {
+  let line = "";
+  try {
+    line = ps(["-o", "stat=,rss=", "-p", String(pid)]).trim();
+  } catch (error) {
+    /* ps exits with 1, and prints nothing, when it finds no such process. */
+    if (error?.status !== 1) throw error;
+  }
+  const [state = "", rss] = line.split(/\s+/);
+  if (rss === undefined || state.startsWith("Z")) throw new Error(`Process ${pid} has ended`);
+  return Number(rss) / 1024;
 }
 
 /**

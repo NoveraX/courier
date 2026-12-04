@@ -128,12 +128,13 @@ export async function admitConnection(
     await disconnected(ctx, rules, rules.ended() ?? closeOf(why).code);
     return REFUSED;
   }
+  /* Admitted by onConnect, so onDisconnect hears of it however it ends here. Who it is is known,
+     so a command reaches it from now on, before anything here waits: a sign-out that comes while
+     its user's key is made, or an eviction while its place is taken. Ended by then, it takes no
+     place, and gives up no other connection of its key. */
+  rules.join(ctx);
   /* The key its user's topics carry is made once, for as long as the connection is theirs. */
   if (rules.keyOf && ctx.identity !== undefined) ctx.identityKey = await rules.keyOf(ctx.identity);
-  /* Admitted by onConnect, so onDisconnect hears of it however it ends here. Who it is is known:
-     a sign-out or an eviction that comes while its place is taken reaches it. Ended by then, it
-     takes no place, and gives up no other connection of its key. */
-  rules.join(ctx);
   if (rules.ended() === undefined && rules.limit && !(await rules.limit(ctx))) {
     const why = { kind: "limit" } as const;
     ctx.session.close(why);

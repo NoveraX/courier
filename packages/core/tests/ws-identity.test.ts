@@ -4,8 +4,9 @@
  * over HTTP — connects again as that user, each subscription made anew; the
  * same user's renewed credentials keep it, its subscriptions untouched. An
  * `identity` that cannot read who a connection is closes it as the
- * server's fault, and a resume position counted on another topic than the
- * one the server names is not applied.
+ * server's fault; a command that names a connection while its user's key
+ * is made reaches it; and a resume position counted on another topic than
+ * the one the server names is not applied.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -213,6 +214,61 @@ describe("a connection whose user identity cannot read", () => {
       ).toBe(true);
     },
   );
+});
+
+describe("a connection whose user's key is being made", () => {
+  /* Ada's socket, admitted by onConnect, held where Web Crypto signs her key until `made`. */
+  async function keying(config: WSHandlerConfig = {}) {
+    const held: Array<() => void> = [];
+    const sign = crypto.subtle.sign.bind(crypto.subtle);
+    vi.spyOn(crypto.subtle, "sign").mockImplementation(
+      (...args) =>
+        new Promise((resolve, reject) => {
+          held.push(() => void sign(...args).then(resolve, reject));
+        }),
+    );
+    const handler = serve({
+      onConnect: ({ auth }) => ({ userId: auth?.userId }),
+      identity: (meta) => meta.userId as string | undefined,
+      ...config,
+    });
+    const socket = createFakeSocket();
+    handler.handleSocket(socket, new Request("http://localhost/api/ws"), "203.0.113.7");
+    socket.receive(authFrame({ auth: { userId: "ada" } }));
+    await expect.poll(() => held.length).toBe(1);
+    return { handler, socket, made: () => held[0]?.() };
+  }
+
+  it("is closed by a sign-out that names it meanwhile, never let in, and onDisconnect hears of it", async () => {
+    const onDisconnect = vi.fn();
+    const { handler, socket, made } = await keying({ onDisconnect });
+
+    await handler.connections.disconnect(
+      { meta: { userId: "ada" } },
+      { code: 4001, reason: "Signed out" },
+    );
+    made();
+
+    await expect.poll(() => onDisconnect.mock.calls.length).toBe(1);
+    expect(socket.closed).toMatchObject({ code: 4001, reason: "Signed out" });
+    expect(socket.sent.map((frame) => frame.type)).toEqual(["auth_error"]);
+    expect(onDisconnect).toHaveBeenCalledWith(
+      expect.objectContaining({ meta: { userId: "ada" }, code: 4001 }),
+    );
+    expect(handler.connections.list()).toEqual([]);
+  });
+
+  it("is asked for its credentials as soon as it is let in by a command that came meanwhile", async () => {
+    const { handler, socket, made } = await keying();
+
+    await handler.connections.requireAuth({ meta: { userId: "ada" } }, { timeoutMs: 5_000 });
+    made();
+
+    await expect
+      .poll(() => socket.sent.map((frame) => frame.type))
+      .toEqual(["auth_ok", "reauth_required"]);
+    expect(socket.sent[1]).toEqual({ type: "reauth_required", timeoutMs: 5_000 });
+  });
 });
 
 describe("a resume position", () => {

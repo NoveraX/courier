@@ -83,12 +83,34 @@ describe("a timeout fault on the mock server", () => {
 
   it("stops holding a request whose client went away", async () => {
     server.networkState.setConfig({ errorRate: 1, faultTypes: ["timeout"] });
+    const client = new AbortController();
+    let heldFor = 0;
+    /* The client gives up a tenth of a second after the mock takes its request in hand, timed
+       from there, as the mock times the request: a timer the client starts before it sends the
+       request also counts the request's way to the mock, which a busy runner makes longer than
+       any margin. The mock has the request before the hook runs and lets it go only once the
+       client has gone, so it holds it at least that long. */
+    server.requestHooks.onStart = () => {
+      const heldFrom = performance.now();
+      setTimeout(() => {
+        heldFor = performance.now() - heldFrom;
+        client.abort();
+      }, 100);
+    };
+    let outcome: unknown;
 
-    const entry = await recordedAfter(() => call(AbortSignal.timeout(100)).catch(() => undefined));
+    try {
+      const entry = await recordedAfter(async () => {
+        outcome = await call(client.signal).catch((caught: unknown) => caught);
+      });
 
-    expect(entry?.error?.message).toContain("Timeout");
-    expect(entry?.duration).toBeGreaterThanOrEqual(90);
-    expect(entry?.duration).toBeLessThan(1000);
+      expect(outcome).toBe(client.signal.reason);
+      expect(entry?.error?.message).toContain("Timeout");
+      expect(entry?.duration).toBeGreaterThanOrEqual(heldFor);
+      expect(entry?.duration).toBeLessThan(heldFor + 1_000);
+    } finally {
+      Reflect.deleteProperty(server.requestHooks, "onStart");
+    }
   });
 });
 

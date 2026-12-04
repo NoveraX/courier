@@ -40,6 +40,7 @@ vi.mock("@noverax/courier/server", async (importOriginal) => {
         broadcastToTopic: vi.fn(),
         broadcastToBaseTopic: vi.fn(),
         sendToConnection: vi.fn(),
+        topicOf: vi.fn(),
         disconnect: vi.fn(),
         requireAuth: vi.fn(),
       },

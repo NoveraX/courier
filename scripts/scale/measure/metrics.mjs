@@ -1,7 +1,8 @@
 /**
  * What a scale measurement reports: each figure with its unit and the
- * budget it must stay within, percentiles of timed samples, and the memory
- * and processor time of a process with every process it started.
+ * budget it must stay within, percentiles of timed samples, the memory and
+ * processor time of a process with every process it started, and a
+ * process's memory once V8 has given back what a burst of work took.
  */
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -109,6 +110,60 @@ export function residentMb(pids) {
       .split("\n")
       .reduce((sum, line) => sum + Number(line.trim() || 0), 0) / 1024
   );
+}
+
+/**
+ * A process's resident memory once V8 has given back what a burst of work
+ * took. V8 keeps the young generation it grew during the work, and the old
+ * generation's garbage, until its memory reducer, whose clock comes round
+ * every eight seconds, finds the process allocating little, and then gives
+ * them back in a collection or two: read right after the work, a process's
+ * memory is how far that clock had run, which whatever the process did
+ * before decides, and a process still at work gives nothing back. It is read
+ * every half second from the end of the work, with the processor time the
+ * process uses, until for `quietMs` — two rounds of that clock and more — it
+ * has neither fallen by more than a megabyte nor used more than `busyShare`
+ * of a core in any half second; for at most `mostMs`.
+ *
+ * @param {number} pid - The process
+ * @param {{ quietMs?: number, mostMs?: number, everyMs?: number, busyShare?: number, read?: (pid: number) => number, cpu?: (pid: number) => number, sleep?: (ms: number) => Promise<void> }} [options] - How long it must stay quiet, how long to wait at most, how often to read it and what share of a core is work; how to read its memory and its processor time and how to wait, for a test
+ * @returns {Promise<{ mb: number, rightAfterMb: number, afterMs: number }>} The lowest reading in megabytes, the first, and how long after the first it last fell by more than a megabyte
+ * @example
+ * ```js
+ * await settledResidentMb(studio.pid); // { mb: 195.4, rightAfterMb: 363.4, afterMs: 9000 }
+ * ```
+ */
+export async function settledResidentMb(
+  pid,
+  {
+    quietMs = 18_000,
+    mostMs = 60_000,
+    everyMs = 500,
+    busyShare = 0.2,
+    read = (one) => residentMb([one]),
+    cpu = (one) => cpuSeconds([one]),
+    sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  } = {},
+) {
+  const rightAfterMb = read(pid);
+  let mb = rightAfterMb;
+  let used = cpu(pid);
+  let afterMs = 0;
+  let quietFrom = 0;
+  for (let at = everyMs; at <= mostMs; at += everyMs) {
+    await sleep(everyMs);
+    const now = read(pid);
+    const usedNow = cpu(pid);
+    /* A megabyte either way is the process's own bookkeeping, not memory given back; what is
+       given back may be followed by more, a round of the clock later. */
+    if (now < mb - 1) afterMs = quietFrom = at;
+    /* A process at work allocates, and V8 waits for it to stop before it gives anything back. */
+    if (usedNow - used > (busyShare * everyMs) / 1000) quietFrom = at;
+    used = usedNow;
+    mb = Math.min(mb, now);
+    if (at - quietFrom >= quietMs) break;
+  }
+  return { mb, rightAfterMb, afterMs };
 }
 
 /**

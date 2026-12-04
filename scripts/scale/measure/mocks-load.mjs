@@ -7,7 +7,7 @@
 import { enterpriseModel } from "../fixture/model.mjs";
 import { bareLoad } from "./bare-load.mjs";
 import { load } from "./load.mjs";
-import { cpuSeconds, measured, residentMb, times, treeOf } from "./metrics.mjs";
+import { cpuSeconds, measured, residentMb, settledResidentMb, times, treeOf } from "./metrics.mjs";
 import { sampleRecord } from "./sample-record.mjs";
 
 /* What the mocks may cost, against the same requests answered by a bare
@@ -50,7 +50,12 @@ export async function measureMocksLoad(
   const used = cpuSeconds(tree) - before;
   const busy = (used / seconds) * 100;
   const cpu = (used * 1000) / requests;
-  const studioPid = [studio.pid];
+  const treeAfter = residentMb(tree);
+  /* What Studio holds once the requests are recorded is read once V8 has given back what
+     recording them took — the young generation it grew, the old one's garbage — which it does
+     some seconds after Studio goes quiet: read at once, it is how far V8's clock had run, which
+     the steps before decide. Its peak while they come is the tree's, read at once. */
+  const held = await settledResidentMb(studio.pid);
   return [
     measured("mocks.rps", seen.rps, "req/s", bare.rps * MOST.rps, {
       more: true,
@@ -69,11 +74,11 @@ export async function measureMocksLoad(
     measured("studio.loadCpu", busy, "%", 400, {
       note: "Studio and its mocks while the load ran, of one core",
     }),
-    measured("studio.memoryAfterLoad", residentMb(tree), "MB", 2_500, {
+    measured("studio.memoryAfterLoad", treeAfter, "MB", 2_500, {
       note: "right after the load: V8 gives the rest back within seconds",
     }),
-    measured("studio.mainAfterLoad", residentMb(studioPid), "MB", 600, {
-      note: `${requests} requests recorded`,
+    measured("studio.mainAfterLoad", held.mb, "MB", 600, {
+      note: `${requests} requests recorded; ${Math.round(held.rightAfterMb)} MB right after the load, ${held.afterMs > 0 ? `the rest given back ${(held.afterMs / 1000).toFixed(1)} s later` : "nothing given back"}`,
     }),
   ];
 }

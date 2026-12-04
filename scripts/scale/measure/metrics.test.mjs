@@ -1,11 +1,12 @@
 /**
  * What a scale measurement reports: each figure against its budget — at
  * most it, or at least it where more is better — percentiles of timed
- * samples, and a report a line a figure.
+ * samples, a report a line a figure, and a process's memory once V8 has
+ * given back what a burst of work took.
  */
 import { describe, expect, it } from "vitest";
 
-import { measured, percentiles, report, statTicks, times } from "./metrics.mjs";
+import { measured, percentiles, report, settledResidentMb, statTicks, times } from "./metrics.mjs";
 
 describe("a figure", () => {
   it("is within its budget at or under it, or at or over it where more is better", () => {
@@ -69,5 +70,107 @@ describe("a multiple", () => {
   it("is one figure over another, to two decimals", () => {
     expect(times(1284.44, 1929)).toBe("0.67×");
     expect(times(30.63, 15.4)).toBe("1.99×");
+  });
+});
+
+describe("a process's memory once a burst of work is over", () => {
+  /* A process read every half second: its memory in megabytes and the processor time it has used,
+     in seconds, as `series` gives them, the last reading for good. */
+  function reading(series) {
+    let tick = 0;
+    const now = () => series[Math.min(tick, series.length - 1)] ?? [0, 0];
+    return {
+      read: () => now()[0],
+      cpu: () => now()[1],
+      sleep: async () => {
+        tick++;
+      },
+      reads: () => tick + 1,
+    };
+  }
+
+  /* Readings half a second apart: in each phase the process holds `mb` for `seconds`, using `share` of a core. */
+  function phases(...list) {
+    const series = [];
+    let used = 0;
+    for (const [mb, seconds, share] of list)
+      for (let tick = 0; tick < seconds * 2; tick++) {
+        used += share / 2;
+        series.push([mb, used]);
+      }
+    return series;
+  }
+
+  it("is the lowest it falls to, once it has been quiet for eighteen seconds", async () => {
+    const studio = reading(phases([363, 9, 0], [195, 1, 0], [196, 30, 0]));
+
+    expect(await settledResidentMb(1, studio)).toEqual({
+      mb: 195,
+      rightAfterMb: 363,
+      afterMs: 9_000,
+    });
+    expect(studio.reads()).toBe(55);
+  });
+
+  it("is what it held right after when it gives nothing back, read for eighteen seconds", async () => {
+    const studio = reading(phases([600, 60, 0]));
+
+    expect(await settledResidentMb(1, studio)).toEqual({ mb: 600, rightAfterMb: 600, afterMs: 0 });
+    expect(studio.reads()).toBe(37);
+  });
+
+  it("waits for a process at work to go quiet, as V8 gives nothing back before", async () => {
+    /* Studio on a Mac's slow cores held 272 MB after the load while it worked, and V8 gave the
+       rest back in two collections once it stopped, 19.5 and 23 seconds after; here it works
+       for twenty seconds. */
+    const studio = reading(phases([272, 20, 0.5], [272, 3, 0], [244, 5, 0], [219, 40, 0]));
+
+    expect(await settledResidentMb(1, studio)).toEqual({
+      mb: 219,
+      rightAfterMb: 272,
+      afterMs: 28_000,
+    });
+    expect(studio.reads()).toBe(93);
+  });
+
+  it("is what V8 gives back a round of its clock later when the process works again after a first fall", async () => {
+    /* Studio on a Mac after the load: 398 MB, 334 a second later, 363 from the fifth second as it
+       works again, which puts V8's clock back, and 181 at the thirteenth. */
+    const studio = reading(phases([398, 1, 0], [334, 4, 0], [363, 8, 0.4], [181, 30, 0]));
+
+    expect(await settledResidentMb(1, studio)).toEqual({
+      mb: 181,
+      rightAfterMb: 398,
+      afterMs: 13_000,
+    });
+    expect(studio.reads()).toBe(63);
+  });
+
+  it("is the lowest it came to in a minute when it never goes quiet", async () => {
+    const studio = reading(Array.from({ length: 150 }, (_, at) => [500 - 2 * at, at / 4]));
+
+    expect(await settledResidentMb(1, studio)).toEqual({
+      mb: 260,
+      rightAfterMb: 500,
+      afterMs: 60_000,
+    });
+    expect(studio.reads()).toBe(121);
+  });
+
+  it("takes a megabyte either way, and a little work, for quiet", async () => {
+    const studio = reading([
+      [300, 0],
+      [300.6, 0.02],
+      [299.5, 0.04],
+      [300.2, 0.05],
+      [299.8, 0.07],
+    ]);
+
+    expect(await settledResidentMb(1, studio)).toEqual({
+      mb: 299.5,
+      rightAfterMb: 300,
+      afterMs: 0,
+    });
+    expect(studio.reads()).toBe(37);
   });
 });

@@ -438,6 +438,16 @@ and with it a copy of the npm CLI with old dependencies bundled inside;
 `overrides` in `package.json`, so neither is installed. A release that names
 no plugins of its own would load the stand-in, which stops it.
 
+## Dependencies
+
+The packages are libraries: the ranges they declare stay as wide as they
+are, and only the lockfile moves, as `.github/dependabot.yml` has
+Dependabot do. A peer's floor rises only past a security advisory that
+reaches what a package does with it. The server, Express, Hono, NestJS and
+mock packages serve WebSockets with ws, so they ask for 8.23.0 or later,
+the first release past GHSA-37g9-w4hg-h9qr, through which any client could
+exhaust a server's memory with pings.
+
 ## Pull requests
 
 Describe what changes for a user of the library, not only what moved in the

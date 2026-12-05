@@ -26,6 +26,12 @@ import {
 import { createRequestLog, MAX_REQUESTS, type RequestLog } from "../../src/server/request-log";
 import { createMockLog, MOCK_LOG_REQUESTS, type MockLog } from "../../src/server/storage/mock-log";
 import { openStudioDb } from "../../src/server/storage/studio-db";
+import {
+  threadClockStep,
+  threadTime,
+  threadTimeOf,
+  threadTimeOfEach,
+} from "../helpers/thread-time";
 
 const cleanups: Array<() => void> = [];
 
@@ -168,65 +174,6 @@ async function replayedWithoutToken(log: Replayed, event: "events:replay" | "moc
    and the thread does nothing meanwhile. */
 function pausedFor(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-}
-
-/* The time Studio's main thread spent at work, in milliseconds: neither a pause the system takes from
-   it nor the suites run beside it count. */
-function threadTime(): number {
-  const { user, system } = process.threadCpuUsage();
-  return (user + system) / 1000;
-}
-
-/* The least time the thread's clock tells apart, in milliseconds. macOS counts a thread's time as it
-   runs: some hundredths of one. Linux counts a running thread's at each tick of its scheduler, a
-   millisecond or a few by how the kernel was built; Windows at each tick of its clock, some 16 ms
-   apart, and reads it in whole milliseconds, so that one step reads 15 and the next 16 — the longest
-   of three is taken. A run the clock reads as some time took more than that time less a step. */
-function threadClockStep(): number {
-  let step = 0;
-  for (let steps = 0; steps < 3; steps++) {
-    const from = threadTime();
-    let now = from;
-    while (now === from) now = threadTime();
-    step = Math.max(step, now - from);
-  }
-  return step;
-}
-
-/* What a run spends all told, over the runs a measure takes, at the least: a system that counts a
-   thread's time by its clock's ticks, some 16 ms apart on Windows, counts a short run as no time or
-   a whole tick, and only many of them as what they took. */
-const SPENT_MS = 100;
-
-/* What a run takes Studio's main thread, over runs taken until they spent SPENT_MS. */
-async function threadTimeOf(run: () => Promise<void>): Promise<number> {
-  let spent = 0;
-  let counted = 0;
-  while (spent < SPENT_MS) {
-    const started = threadTime();
-    await run();
-    spent += threadTime() - started;
-    counted += 1;
-  }
-  return spent / counted;
-}
-
-/* What each of two runs takes Studio's main thread, over runs taken in turn until each spent SPENT_MS. */
-async function threadTimeOfEach(
-  first: () => Promise<void>,
-  second: () => Promise<void>,
-): Promise<[number, number]> {
-  const runs = [first, second] as const;
-  const spent: [number, number] = [0, 0];
-  const counted: [number, number] = [0, 0];
-  while (Math.min(...spent) < SPENT_MS) {
-    const at = spent[0] <= spent[1] ? 0 : 1;
-    const started = threadTime();
-    await runs[at]();
-    spent[at] += threadTime() - started;
-    counted[at] += 1;
-  }
-  return [spent[0] / counted[0], spent[1] / counted[1]];
 }
 
 /* The longest Studio's main thread spent at work in one turn of the event loop while a run went on. */

@@ -12,6 +12,11 @@ export interface CpuTimed<T> {
  * turn. Vitest runs each test file in a process of its own, so the count is
  * the file's alone — the work, and the collector's threads tidying after it.
  *
+ * One run is counted as the system counts it, Windows by its clock's ticks,
+ * some 16 ms apart: hold it to a budget well past what it takes, and set
+ * two kinds of run against each other with `threadTimeOfEach`, which counts
+ * many of each.
+ *
  * @param run - The work
  * @returns What it gave back, and the CPU time it took in milliseconds
  * @example

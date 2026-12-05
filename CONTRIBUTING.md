@@ -471,6 +471,12 @@ newly reaches it. `npm update <name>` moves it; a copy nested under the
 package, which `npm ls <name> --all` marks invalid, moves once its entries
 are taken out of the lockfile and `npm install` runs again.
 
+The Expo example follows its SDK, and `npx expo install --check` says when
+it falls out of step. It overrides two dependencies of its own in
+`examples/expo/package.json`: minimatch 11.0.8 or later for
+`@expo/fingerprint`, whose 0.22 asks for minimatch 10, and ws 8.23.0 or
+later for `engine.io-client`, as above.
+
 ## Pull requests
 
 Describe what changes for a user of the library, not only what moved in the

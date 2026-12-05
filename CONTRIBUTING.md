@@ -448,6 +448,29 @@ mock packages serve WebSockets with ws, so they ask for 8.23.0 or later,
 the first release past GHSA-37g9-w4hg-h9qr, through which any client could
 exhaust a server's memory with pings.
 
+An advisory is fixed where the dependency comes in. When the package that
+brings it in still asks, in its latest release, for a range the advisory
+reaches, the root `package.json` overrides that dependency for that
+package alone, and the override goes once a release of the package takes
+the fix itself:
+
+- `jest-config`, `jest-runtime` and `@jest/reporters` take glob 14.0.6 or
+  later. Jest 30.5 asks for glob 13 (GHSA-c6wh-w8c3-cv3g,
+  GHSA-qxr8-q827-836c) and calls only `glob.sync`, which glob 14 keeps.
+- `test-exclude`, which babel-plugin-istanbul runs for Jest's coverage,
+  takes glob 14.0.6 and minimatch 11.0.8 or later. Its 7.0 asks for glob
+  10 and minimatch 10 (GHSA-c859-jr93-m5j4), and its 8.0 for glob 13.
+- `@vscode/vsce` takes minimatch 11.0.8 or later. vsce 4.1 asks for
+  minimatch 10; its source already asks for 11.
+- `engine.io-client` takes ws 8.23.0 or later. Its 6.6.8 asks for ws 8.21;
+  its source already asks for 8.23, as engine.io 6.6.13 and
+  socket.io-adapter 2.5.9 do.
+
+npm leaves a dependency the lockfile holds where it is when an override
+newly reaches it. `npm update <name>` moves it; a copy nested under the
+package, which `npm ls <name> --all` marks invalid, moves once its entries
+are taken out of the lockfile and `npm install` runs again.
+
 ## Pull requests
 
 Describe what changes for a user of the library, not only what moved in the

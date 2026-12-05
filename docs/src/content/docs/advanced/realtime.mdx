@@ -1,4 +1,4 @@
-export const metadata = { title: "Streams & Channels", description: "Serve server-sent event streams and WebSocket channels, share a topic between subscribers, and broadcast to it.", mode: "both", updated: "2026-12-05" }
+export const metadata = { title: "Streams & Channels", description: "Serve server-sent event streams and WebSocket channels, share a topic between subscribers, and broadcast to it.", mode: "both", updated: "2026-12-06" }
 
 ## Overview
 
@@ -30,7 +30,7 @@ export const chat = defineGroup({
 })
 ```
 
-A channel's `onJoin` runs once its subscription is set up and sent what it missed, and so does a channel's generator: the subscription has joined its topic by then, so a refusal thrown in either ends it only after the topic's events may have reached it. Check who may subscribe in the handler's [`authorize`](/docs/deployment/standalone-server#configuration) or in a middleware, which run before anything is sent; `authorize` runs again [when renewed credentials change the user's metadata](/docs/advanced/realtime-connections#who-a-connection-is), and credentials of another user make a new connection, every subscription made again. When the subscription ends — its client leaves it or subscribes again, its connection closes, or the channel closes it — `ctx.signal` fires and `onLeave` runs, once for each `onJoin` called: one that refused the join too, and one still running, which it does not wait for and whose `ctx.send` reaches no one now. A subscription its client leaves before it joins runs neither.
+A channel's `onJoin` runs once its subscription is set up and sent what it missed, and so does a channel's generator: the subscription has joined its topic by then, so a refusal thrown in either ends it only after the topic's events may have reached it. Check who may subscribe in the handler's [`authorize`](/docs/deployment/standalone-server#configuration) or in a middleware, which run before anything is sent; `authorize` runs again [when renewed credentials change the user's metadata](/docs/advanced/realtime-connections#who-a-connection-is), and credentials of another user make a new connection, every subscription made again. When the subscription ends — its client leaves it or subscribes again, its connection closes, or the channel closes it — `ctx.signal` fires and `onLeave` runs, once for each `onJoin` called: one that refused the join too, and one still running, which it does not wait for and whose `ctx.send` reaches no one now. A join's `ctx.broadcast` still reaches the topic's other subscribers once it is left, so `onLeave` can tell them who left, and what a message taken before then broadcasts reaches them too: stop what should end with the join — a timer `onJoin` set, say — on `ctx.signal`. A subscription its client leaves before it joins runs neither.
 
 ### Starting over
 

@@ -121,14 +121,17 @@ export interface WSContext<TVariables = unknown> {
   readonly meta: Record<string, unknown>;
   /**
    * Fires when the subscription ends — the client unsubscribes or its socket
-   * closes. A handler waiting on an event that may never come releases what
+   * closes — or starts over on a `resync`, which ends this join of a channel,
+   * or this run of a push's generator, and begins another with a signal of
+   * its own. A handler waiting on an event that may never come releases what
    * it holds here; otherwise its `finally` runs only the next time it yields.
    */
   readonly signal: AbortSignal;
   /**
    * Whether the subscription resumed from where its client was: every
    * event it missed, kept in the handler's `history`, was sent it before
-   * this handler ran, so a snapshot of the state is not needed again.
+   * this handler ran, so a snapshot of the state is not needed again. A
+   * join, or a run, that starts it over on a `resync` reads false.
    */
   readonly recovered: boolean;
 }
@@ -140,12 +143,16 @@ export interface WSChannelContext<TResponse = unknown, TVariables = unknown>
    * Send a typed message to this specific client. It is held to the
    * channel's response schema first: what goes out is the schema's output,
    * and a value that does not match throws a `RealtimeValidationError` here.
-   * Once the subscription has ended, nothing is sent.
+   * Once this join is left — the subscription ended or started over —
+   * nothing is sent.
    */
   send(data: TResponse): void;
   /**
    * Broadcast to every other subscriber of a topic, held to the channel's
-   * response schema as `send` is.
+   * response schema as `send` is. It is not bound to this join: once the
+   * join is left it still reaches them — what `onLeave` tells them, and what
+   * a message taken before then broadcasts. Work that should end with the
+   * join stops on `signal`.
    */
   broadcast(topic: string, data: TResponse): void;
   /**
@@ -168,16 +175,19 @@ export interface WSChannelContext<TResponse = unknown, TVariables = unknown>
 export interface ChannelHandlers<TReceive = unknown, TResponse = unknown, TVariables = unknown> {
   /**
    * Called when a client subscribes to this channel, once what the
-   * subscription missed is sent; not for one the client left before then
+   * subscription missed is sent; not for one the client left before then.
+   * Called again, on handlers the implementation makes anew, each time the
+   * subscription starts over on a `resync`, with `ctx.recovered` false
    */
   onJoin?(ctx: WSChannelContext<TResponse, TVariables>): void | Promise<void>;
   /** Called on each incoming message from the client */
   onMessage(ctx: WSChannelContext<TResponse, TVariables>, message: TReceive): void | Promise<void>;
   /**
    * Called once the subscription ends — the client unsubscribes, subscribes
-   * again or disconnects, or the channel closes it — when its `onJoin` was
-   * called: one that threw too, and one still running, which it does not
-   * wait for; `ctx.signal` has fired by then. A subscription that ended
+   * again or disconnects, or the channel closes it — or starts over on a
+   * `resync`, before `onJoin` runs on handlers made anew, when its `onJoin`
+   * was called: one that threw too, and one still running, which it does
+   * not wait for; `ctx.signal` has fired by then. A subscription that ended
    * before it joined calls neither
    */
   onLeave?(ctx: WSChannelContext<TResponse, TVariables>): void | Promise<void>;
@@ -189,6 +199,10 @@ export interface ChannelHandlers<TReceive = unknown, TResponse = unknown, TVaria
  * Returning ends the subscription for the client, whose loop then ends.
  * Throwing fails it: a `RealtimeError` reaches the client's loop as thrown;
  * any other error as code 5000, and in full only the server's log.
+ *
+ * A subscription that starts over on a `resync` closes the generator, its
+ * `ctx.signal` firing, and calls the handler again with `ctx.recovered`
+ * false.
  */
 export type WSPushHandler<TResponse, TVariables = undefined> = (
   ctx: WSContext<TVariables>,

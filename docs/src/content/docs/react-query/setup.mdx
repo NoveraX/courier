@@ -1,4 +1,4 @@
-export const metadata = { title: "React Query Setup", description: "Integrate Courier with @tanstack/react-query for automatic caching, refetching, and type-safe hooks.", mode: "proxy", updated: "2026-11-07" }
+export const metadata = { title: "React Query Setup", description: "Integrate Courier with @tanstack/react-query for automatic caching, refetching, and type-safe hooks.", mode: "proxy", updated: "2026-12-05" }
 
 ## Overview
 
@@ -126,6 +126,10 @@ export const q = createProxyQueryCaller(routes.api, {
   },
 })
 ```
+
+## In a React Native app<ModeBadge mode="direct" />
+
+React Query fetches a query again as the app comes back to the foreground, and holds its fetches while there is no network, as its `focusManager` and `onlineManager` tell it. On the web they listen to the page; in React Native the app tells them, from the same listeners that tell Courier's channels and streams: see [Back online, back in the foreground](/docs/frameworks/react-native#back-online-back-in-the-foreground).
 
 ## Next steps
 

@@ -1,4 +1,4 @@
-export const metadata = { title: "React Native & Expo", description: "Courier in a React Native app: an absolute address, React Query hooks, streams through expo/fetch, channels, uploads from the device, cancellation and the last answer kept on the device, on Hermes.", mode: "direct", updated: "2026-12-03" }
+export const metadata = { title: "React Native & Expo", description: "Courier in a React Native app: an absolute address, React Query hooks, streams through expo/fetch, channels, uploads from the device, cancellation and the last answer kept on the device, on Hermes.", mode: "direct", updated: "2026-12-05" }
 
 A React Native app calls its API as a page does in direct mode: the typed client, the React Query hooks, server-sent events, WebSocket channels, uploads with their progress, and cancellation. Each is checked on Hermes, in an Expo SDK 58 app, by the example in [`examples/expo`](https://github.com/NoveraX/courier/tree/master/examples/expo).
 
@@ -151,7 +151,7 @@ Such a call takes `expo/fetch` and never goes through XMLHttpRequest, so its upl
 
 `useSubscription` reads server-sent events as they arrive, which takes a `fetch` that hands over a response's body as it comes. React Native's own `fetch` hands it over only once all of it has arrived; Expo replaces it with `expo/fetch`, which streams. Expo SDK 58 does so for every app unless `EXPO_PUBLIC_USE_RN_FETCH` is set. With React Native's own, a stream is refused as it is opened, with a `ConfigurationError` `RESPONSE_STREAM_UNAVAILABLE` that `useSubscription` reports through `error`, rather than reconnected again and again for events that would never come. Through a `fetch` of the app's own that sends with React Native's, it is refused once that `fetch` hands an answer over — a refusal, or a stream the server ended; a stream that stays open it never hands over, so such a `fetch` sends its streams with `expo/fetch`.
 
-A channel needs nothing more: React Native has WebSocket. Its socket sends the API's own address as its `Origin`, which a Courier server admits as its own, with no entry in `allowedOrigins` — behind a proxy, once the proxy passes on the scheme and host the app used, as [Behind a Reverse Proxy](/docs/deployment/overview#behind-a-reverse-proxy) shows. Where no WebSocket gets through, the channel goes on over HTTP to the socket's path, as a page's does — on a stream under `expo/fetch`, on polls under React Native's own `fetch` — see [When no WebSocket gets through](/docs/advanced/realtime-connections#when-no-websocket-gets-through). When the app is back in the foreground, `resumeRealtime("visible")` from `@noverax/courier/realtime` has its channels and streams act on it as a page's act on being shown again — see [Staying connected](/docs/advanced/realtime-connections#staying-connected).
+A channel needs nothing more: React Native has WebSocket. Its socket sends the API's own address as its `Origin`, which a Courier server admits as its own, with no entry in `allowedOrigins` — behind a proxy, once the proxy passes on the scheme and host the app used, as [Behind a Reverse Proxy](/docs/deployment/overview#behind-a-reverse-proxy) shows. Where no WebSocket gets through, the channel goes on over HTTP to the socket's path, as a page's does — on a stream under `expo/fetch`, on polls under React Native's own `fetch` — see [When no WebSocket gets through](/docs/advanced/realtime-connections#when-no-websocket-gets-through). When the app is back in the foreground, or its network is back, `resumeRealtime` from `@noverax/courier/realtime` has its channels and streams act on it as a page's act on being shown again — see [Back online, back in the foreground](#back-online-back-in-the-foreground).
 
 ```tsx title="src/live.tsx"
 import { Button, Text } from "react-native"
@@ -170,6 +170,38 @@ export function Live() {
 ```
 
 A call that reads its answer as it comes, with `stream: true`, takes such a `fetch` too. With React Native's own it is refused before it is sent, with a `ConfigurationError` `RESPONSE_STREAM_UNAVAILABLE`, rather than left waiting for an answer that may never end; through a `fetch` of the app's own that sends with React Native's, once it is answered.
+
+## Back online, back in the foreground
+
+React Query hears that the app is back in the foreground from its `focusManager`, and whether there is a network from its `onlineManager`. On the web each listens to the page; React Native has no page, so until the app tells them, a query is not fetched again as the app comes back. An `onlineManager` told that the network went away holds every fetch — `invalidateQueries` too — paused until it hears the network is back: a word that never comes leaves the app on what it had until it restarts. Courier's channels and streams hear the same through `resumeRealtime`. One listener of each tells them all, as [React Query's guide for React Native](https://tanstack.com/query/v5/docs/framework/react/react-native) has it, imported once where the app starts:
+
+```ts title="src/online.ts"
+import { resumeRealtime } from "@noverax/courier/realtime"
+import NetInfo, { type NetInfoState } from "@react-native-community/netinfo"
+import { focusManager, onlineManager } from "@tanstack/react-query"
+import { AppState, Platform } from "react-native"
+
+// No network only when the platform says so: a state it does not know yet holds no query
+const online = (state: NetInfoState) => state.isConnected !== false
+
+onlineManager.setEventListener((setOnline) =>
+  NetInfo.addEventListener((state) => {
+    setOnline(online(state))
+    if (online(state)) resumeRealtime("online")
+  }),
+)
+
+AppState.addEventListener("change", (status) => {
+  if (Platform.OS === "web") return // the page tells them itself
+  focusManager.setFocused(status === "active")
+  if (status !== "active") return
+  resumeRealtime("visible")
+  // A change while the app was away may never have reached it: the state is read again
+  void NetInfo.fetch().then((state) => onlineManager.setOnline(online(state)))
+})
+```
+
+The network's state is read again as the app comes back: while the app was asleep, the network may have come back without a word reaching it, and the queries would stay paused. With expo-network, `Network.addNetworkStateListener` and `Network.getNetworkStateAsync()` serve the same way. A query that a stream keeps up to date is fetched again when its stream reconnects as well — see [Keeping a query up to date](/docs/react-query/realtime#keeping-a-query-up-to-date).
 
 ## Uploads from the device
 

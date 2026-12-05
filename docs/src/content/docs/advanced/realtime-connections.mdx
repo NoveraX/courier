@@ -1,4 +1,4 @@
-export const metadata = { title: "Realtime Connections", description: "The connection a caller's streams and channels share: what it opens with, how it comes back after a dropped network, a hidden page or a restarted server, what each close code means, how it goes on where no WebSocket gets through, and who the server takes it to be.", mode: "both", updated: "2026-12-04" }
+export const metadata = { title: "Realtime Connections", description: "The connection a caller's streams and channels share: what it opens with, how it comes back after a dropped network, a hidden page or a restarted server, what each close code means, how it goes on where no WebSocket gets through, and who the server takes it to be.", mode: "both", updated: "2026-12-05" }
 
 ## Connection options
 
@@ -49,7 +49,7 @@ AppState.addEventListener("change", (state) => {
 })
 ```
 
-The network coming back is the other, as `@react-native-community/netinfo` reports it: `resumeRealtime("online")`. `reconnect()` stays for a connection the app wants made again whatever its state: it drops a socket that is well too.
+The network coming back is the other, as `@react-native-community/netinfo` reports it: `resumeRealtime("online")`. An app on React Query tells its `focusManager` and `onlineManager` from the same listeners: see [Back online, back in the foreground](/docs/frameworks/react-native#back-online-back-in-the-foreground). `reconnect()` stays for a connection the app wants made again whatever its state: it drops a socket that is well too.
 
 A socket that takes longer than 15 s to open, or a server that takes longer than 15 s to admit it, counts as a failed attempt. A Courier server says why it closes a socket in a frame right before the close, and the client goes by that frame's code and wait: a balancer may lose the close itself, but not the frame before it. Some closes are not reconnected, as reconnecting would meet the same answer:
 

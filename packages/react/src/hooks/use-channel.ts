@@ -4,16 +4,15 @@ import {
   isConfigurationError,
   RealtimeError,
 } from "@noverax/courier/client";
-import type { ConnectionStatus, WSChannel } from "@noverax/courier/realtime";
+import type { WSChannel } from "@noverax/courier/realtime";
 /* A namespace import, not named hooks: the package entry is reachable from
    Server Components, and Next.js refuses to build a server module that names
    a client-only hook such as useState among its imports. */
 import * as React from "react";
 
 import type { ChannelError, ChannelResult, CourierChannelOptions } from "../types";
-import { useEffectEvent } from "./effect-event";
-import { useKeyedStatus } from "./keyed-status";
-import { streamKeyOf } from "./stream-key";
+import type { LiveState, LiveTell } from "./live-types";
+import { useLive } from "./use-live";
 
 const log = createLogger("React");
 
@@ -30,11 +29,9 @@ export type ChannelFn = (
   variables?: unknown,
 ) => WSChannel<unknown, unknown>;
 
-/** What one channel has delivered; `key` names the channel it belongs to. */
-interface ChannelState<TReceive> {
-  key: string;
-  lastMessage: TReceive | undefined;
-  error: ChannelError | undefined;
+/** What one channel has delivered. */
+interface ChannelState<TReceive> extends LiveState<ChannelError> {
+  readonly lastMessage: TReceive | undefined;
 }
 
 /**
@@ -64,28 +61,20 @@ export function useChannel<TSend, TReceive>(
   method: string,
   options?: UseChannelOptions<TReceive>,
 ): ChannelResult<TSend, TReceive> {
-  const { variables, enabled = true, onData, onError, onStatusChange } = options ?? {};
-  const { key, variablesKey } = streamKeyOf(group, method, variables);
-
-  const [state, setState] = React.useState<ChannelState<TReceive>>(() => emptyChannel(key));
-  const current = state.key === key ? state : emptyChannel<TReceive>(key);
-  if (current !== state) setState(current);
-  const [status, reportStatus] = useKeyedStatus(key, enabled);
-
-  /* Called as the channel speaks, with what the component last rendered: a new
-     handler applies without reconnecting. */
-  const handleData = useEffectEvent((message: TReceive) => onData?.(message));
-  const handleError = useEffectEvent((error: ChannelError) => onError?.(error));
-  const handleStatus = useEffectEvent((next: ConnectionStatus) => onStatusChange?.(next));
-
-  const channelRef = React.useRef<WSChannel<unknown, unknown> | null>(null);
-  /** Messages sent while the channel is on its way; null when none is coming. */
-  const pendingRef = React.useRef<TSend[] | null>(null);
+  const { state, status, held, waiting, close, reconnect } = useLive(
+    channel,
+    group,
+    method,
+    options,
+    emptyChannel<TReceive>,
+    readChannel<TReceive>,
+    openFailure,
+  );
 
   const send = React.useCallback(
     (data: TSend): boolean => {
-      if (channelRef.current) return channelRef.current.send(data);
-      const pending = pendingRef.current;
+      if (held.current) return held.current.send(data);
+      const pending = waiting.current;
       if (pending && pending.length < MAX_PENDING) {
         pending.push(data);
         return true;
@@ -93,95 +82,31 @@ export function useChannel<TSend, TReceive>(
       log.warn(`useChannel("${group}.${method}") is not open; the message was dropped`);
       return false;
     },
-    [group, method],
+    [group, method, held, waiting],
   );
 
-  const close = React.useCallback(() => {
-    pendingRef.current = null;
-    channelRef.current?.close();
-    channelRef.current = null;
-  }, []);
-
-  /* Its listeners stay on it: a channel its server ended is read again as it opens anew. */
-  const reconnect = React.useCallback(() => {
-    const ch = channelRef.current;
-    if (!ch) return;
-    setState((prev) => (prev.error === undefined ? prev : { ...prev, error: undefined }));
-    ch.reconnect();
-  }, []);
-
-  React.useEffect(() => {
-    if (!enabled) return;
-
-    const vars = variablesKey ? (JSON.parse(variablesKey) as unknown) : undefined;
-    const pending: TSend[] = [];
-    pendingRef.current = pending;
-    let active = true;
-    let ch: WSChannel<unknown, unknown> | null = null;
-    const unsubscribe: (() => void)[] = [];
-
-    const fail = (error: ChannelError) => {
-      if (!active) return;
-      setState((prev) => (prev.key === key ? { ...prev, error } : prev));
-      handleError(error);
-    };
-    const report = (next: ConnectionStatus) => {
-      reportStatus({ key, status: next });
-      if (next === "connected") {
-        setState((prev) => (prev.key === key ? { ...prev, error: undefined } : prev));
-      }
-      handleStatus(next);
-    };
-
-    // Defer the actual channel creation to a microtask so React 19 StrictMode
-    // (dev-mode mount → cleanup → mount) tears down the first effect before
-    // any network I/O fires. Without this, StrictMode produces two real WS
-    // connections and two duplicate Studio Timeline entries.
-    queueMicrotask(() => {
-      if (!active) return;
-      try {
-        ch = channel(group, method, vars);
-      } catch (error) {
-        pendingRef.current = null;
-        fail(openFailure(error));
-        report("disconnected");
-        return;
-      }
-      channelRef.current = ch;
-      pendingRef.current = null;
-
-      /* The channel is already opening by the time it is returned, and says
-         only what changes after: where it stands is read. */
-      report(ch.status);
-      unsubscribe.push(
-        ch.on("status", report),
-        ch.on("data", (message: unknown) => {
-          const typed = message as TReceive;
-          setState((prev) => (prev.key === key ? { ...prev, lastMessage: typed } : prev));
-          handleData(typed);
-        }),
-        /* The channel's own error event: a message the server refused, a
-           handler that failed, or the channel ending with a reason. */
-        ch.on("error", fail),
-      );
-      for (const message of pending) ch.send(message);
-    });
-
-    return () => {
-      active = false;
-      for (const off of unsubscribe) off();
-      ch?.close();
-      if (pendingRef.current === pending) pendingRef.current = null;
-      if (channelRef.current === ch) channelRef.current = null;
-      reportStatus(undefined);
-    };
-  }, [enabled, group, method, key, variablesKey, channel, reportStatus]);
-
-  return { lastMessage: current.lastMessage, status, error: current.error, send, close, reconnect };
+  return { lastMessage: state.lastMessage, status, error: state.error, send, close, reconnect };
 }
 
-function emptyChannel<TReceive>(key: string): ChannelState<TReceive> {
-  return { key, lastMessage: undefined, error: undefined };
+function emptyChannel<TReceive>(base: LiveState<ChannelError>): ChannelState<TReceive> {
+  return { ...base, lastMessage: undefined };
+}
+
+/* Its messages and errors, heard as it speaks, its listeners kept on it as it
+   opens anew; what was sent before it opened goes out once they listen. */
+function readChannel<TReceive>(
+  channel: WSChannel<unknown, unknown>,
+  tell: LiveTell<ChannelState<TReceive>, ChannelError, UseChannelOptions<TReceive>>,
+): undefined {
+  tell.listen("data", (message) => {
+    tell.update((prev) => ({ ...prev, lastMessage: message as TReceive }));
+    tell.options()?.onData?.(message as TReceive);
+  });
+  /* The channel's own error event: a message the server refused, a handler
+     that failed, or the channel ending with a reason. */
+  tell.listen("error", tell.fail);
+  for (const message of tell.waited) channel.send(message);
+  return undefined;
 }
 
 /* What kept a channel from being made, as its error: one of Courier's as it is, anything else as the connection's. */

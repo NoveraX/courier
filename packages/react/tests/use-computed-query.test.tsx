@@ -201,3 +201,101 @@ describe("useComputedQuery's stream", () => {
     expect(onStreamStatusChange).toHaveBeenCalledWith("connected");
   });
 });
+
+describe("useComputedQuery fetched again", () => {
+  type User = { id: number; name: string };
+  const key = ["api", "users", "getAll"];
+  const append = (current: User[] | undefined, event: { data: unknown }) => [
+    ...(current ?? []),
+    event.data as User,
+  ];
+
+  it("merges an event that comes meanwhile into the answer, not into the data it replaces", async () => {
+    const answer = Promise.withResolvers<User[]>();
+    const queryFn = vi
+      .fn<() => Promise<User[]>>()
+      .mockResolvedValueOnce([{ id: 1, name: "Alice" }])
+      .mockReturnValueOnce(answer.promise);
+    const fetching = Promise.withResolvers<void>();
+    const read = Promise.withResolvers<void>();
+    const subscribeFn: SubscribeFn = () =>
+      createMockSSESubscription(async function* () {
+        await fetching.promise;
+        yield { data: { id: 2, name: "Bob" } };
+        /* Read by the hook within this turn: its reader is driven by promises alone. */
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        read.resolve();
+        await new Promise(() => undefined);
+      });
+    const { result } = renderHook(
+      () =>
+        useComputedQuery(queryFn, subscribeFn, key, "users", {
+          subscriptionMethod: "stream",
+          mapper: append,
+        }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.data).toEqual([{ id: 1, name: "Alice" }]));
+
+    void queryClient.invalidateQueries({ queryKey: key });
+    fetching.resolve();
+    await read.promise;
+    expect(queryClient.getQueryData(key)).toEqual([{ id: 1, name: "Alice" }]);
+    answer.resolve([{ id: 1, name: "Alice Smith" }]);
+
+    await waitFor(() =>
+      expect(result.current.data).toEqual([
+        { id: 1, name: "Alice Smith" },
+        { id: 2, name: "Bob" },
+      ]),
+    );
+  });
+});
+
+describe("useComputedQuery renders", () => {
+  type Item = { id: number };
+
+  it("once for each event merged into its query: the stream keeps nothing of its own", async () => {
+    const key = ["api", "items", "getAll"];
+    /* Each event comes once the test lets it, and the stream stays open after. */
+    const gates: Array<() => void> = [];
+    const subscribeFn: SubscribeFn = () =>
+      createMockSSESubscription(async function* () {
+        for (let id = 2; ; id += 1) {
+          await new Promise<void>((resolve) => gates.push(resolve));
+          yield { data: { id } };
+        }
+      });
+    let renders = 0;
+    const { result } = renderHook(
+      () => {
+        renders += 1;
+        return useComputedQuery(
+          async (): Promise<Item[]> => [{ id: 1 }],
+          subscribeFn,
+          key,
+          "items",
+          {
+            subscriptionMethod: "stream",
+            mapper: (current: Item[] | undefined, event) => [
+              ...(current ?? []),
+              event.data as Item,
+            ],
+          },
+        );
+      },
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.data).toEqual([{ id: 1 }]));
+    await waitFor(() => expect(gates).toHaveLength(1));
+    const before = renders;
+
+    for (let event = 0; event < 5; event += 1) {
+      await waitFor(() => expect(gates).toHaveLength(event + 1));
+      gates[event]?.();
+      await waitFor(() => expect(result.current.data).toHaveLength(event + 2));
+    }
+
+    expect(renders - before).toBe(5);
+  });
+});

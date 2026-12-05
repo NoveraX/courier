@@ -6,7 +6,12 @@
  */
 
 import type { ConfigurationError } from "@noverax/courier/client";
-import type { ConnectionStatus, RealtimeError, SSEEvent } from "@noverax/courier/realtime";
+import type {
+  ConnectionStatus,
+  OpenInfo,
+  RealtimeError,
+  SSEEvent,
+} from "@noverax/courier/realtime";
 
 import type { WithVariables } from "./types-helpers";
 
@@ -33,6 +38,12 @@ export type CourierSubscriptionOptions<TResponse, TVariables> = WithVariables<TV
   onError?: ((error: Error) => void) | undefined;
   /** Called on connection status changes */
   onStatusChange?: ((status: ConnectionStatus) => void) | undefined;
+  /**
+   * Called each time the stream opens: the first time, and after each
+   * reconnect, with `resumed: false` — the server cannot vouch for the
+   * events missed meanwhile, so what was built from them is read again
+   */
+  onOpen?: ((info: OpenInfo) => void) | undefined;
 };
 
 /**
@@ -84,6 +95,14 @@ export type CourierChannelOptions<TReceive, TVariables> = WithVariables<TVariabl
   onError?: ((error: ChannelError) => void) | undefined;
   /** Called on connection status changes */
   onStatusChange?: ((status: ConnectionStatus) => void) | undefined;
+  /**
+   * Called each time the channel opens: the first time, after each
+   * reconnect, and when the server says what it sent may be stale. With
+   * `first: false` and `resumed: false`, what was built from its messages
+   * is read again; the server's handler starts over, and what it sends as
+   * it starts follows.
+   */
+  onOpen?: ((info: OpenInfo) => void) | undefined;
 };
 
 /**

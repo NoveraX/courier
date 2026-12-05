@@ -37,10 +37,7 @@ export function retryUnlessCancelled(
     if (signal?.aborted === true) return false;
     if (isAbortError(error)) return false;
     if (typeof retry === "number") return failureCount < retry;
-    if (typeof retry === "function") {
-      const verdict: unknown = Reflect.apply(retry, undefined, [failureCount, error]);
-      return Boolean(verdict);
-    }
+    if (typeof retry === "function") return Boolean(retry(failureCount, error));
     return retry === true;
   };
 }

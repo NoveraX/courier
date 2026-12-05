@@ -20,6 +20,8 @@ export interface StreamKey {
  * streamKeyOf("live", "ticks", { n: 3 }); // { key: '["live","ticks",{"n":3}]', variablesKey: '{"n":3}' }
  */
 export function streamKeyOf(group: string, method: string, variables: unknown): StreamKey {
+  /* Written once, as the key holds them too: a hook asks for its key on every render. */
   const variablesKey: string | undefined = JSON.stringify(variables);
-  return { key: JSON.stringify([group, method, variables ?? null]), variablesKey };
+  const key = `[${JSON.stringify(group)},${JSON.stringify(method)},${variablesKey ?? "null"}]`;
+  return { key, variablesKey };
 }

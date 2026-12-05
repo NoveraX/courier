@@ -137,4 +137,10 @@ export type CourierComputedQueryOptions<
   onStreamError?: ((error: Error) => void) | undefined;
   /** Called when the stream's connection status changes */
   onStreamStatusChange?: ((status: ConnectionStatus) => void) | undefined;
+  /**
+   * Fetch the query again when its stream reconnects without resuming: what
+   * the stream missed while it was away is read from the answer, and the
+   * events it sends meanwhile wait for it (default: true)
+   */
+  refetchOnStreamReconnect?: boolean | undefined;
 };

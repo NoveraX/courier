@@ -1,4 +1,4 @@
-export const metadata = { title: "Streams & Channels", description: "Follow a server-sent event stream, keep a query up to date from one, and send on a WebSocket channel from React components.", mode: "both", updated: "2026-11-06" }
+export const metadata = { title: "Streams & Channels", description: "Follow a server-sent event stream, keep a query up to date from one, and send on a WebSocket channel from React components.", mode: "both", updated: "2026-12-05" }
 
 ## Following a stream
 
@@ -34,7 +34,7 @@ async function signInAgain() {
 }
 ```
 
-A change of method or variables opens another stream. `data`, `events`, `error` and `status` start over with it in the same render, so nothing of the previous stream is ever shown as the new one's. `onData`, `onError` and `onStatusChange` are called as the stream delivers an event, fails and changes status — the ones the component last rendered with, so a new handler, or a new `maxEvents`, applies without reopening the stream. The hooks write nothing as a component renders, which keeps them right under the React Compiler: from React 19.2 they hand their handlers to React's `useEffectEvent`.
+A change of method or variables opens another stream. `data`, `events`, `error` and `status` start over with it in the same render, so nothing of the previous stream is ever shown as the new one's. `onData`, `onError`, `onStatusChange` and `onOpen` are called as the stream delivers an event, fails, changes status and opens — the ones the component last rendered with, so a new handler, or a new `maxEvents`, applies without reopening the stream. `onOpen` hears `{ first, resumed }`: `first` the first time the stream opens, `resumed` when it opened again having missed nothing, as its server sent it what it missed. One that opened again without resuming may have missed events, and what a component built from them is best read again. The hooks write nothing as a component renders, which keeps them right under the React Compiler: from React 19.2 they hand their handlers to React's `useEffectEvent`.
 
 ## Keeping a query up to date
 
@@ -48,7 +48,7 @@ import { q } from "@/lib/query"
 export function Orders() {
   const { data: orders } = q.orders.useComputedQuery("list", {
     subscriptionMethod: "changes",
-    mapper: (orders, event) => [...(orders ?? []), event.data],
+    mapper: (orders, { data: order }) => [...(orders ?? []).filter(({ id }) => id !== order.id), order],
     onStreamError: (error) => console.warn("Live updates stopped:", error.message),
   })
 
@@ -56,7 +56,9 @@ export function Orders() {
 }
 ```
 
-The stream opens together with the query. Events that arrive before the query's first answer are held and merged into it, in order, before it is cached. `subscriptionVariables` opens the stream with other variables than the query's.
+The stream opens together with the query. Events that arrive before the query's first answer are held and merged into it, in order, before it is cached, and so are those that arrive while the query is fetched again: merged into the data it has, they would be lost as the answer replaces it. An event that arrives while the query is fetched may be in the answer already, so a mapper replaces what an event names rather than adding it again, as the one above does by the order's `id`. `subscriptionVariables` opens the stream with other variables than the query's.
+
+A stream that reconnects without resuming may have missed events, so the query is fetched again: what the stream sent before is in that answer, and what it sends after waits for it. An answer asked for before the stream reconnected is asked for again. `refetchOnStreamReconnect: false` keeps the data and merges on.
 
 A stream that fails, is refused or cannot be opened does not fail the query: the query keeps its data and its `error`, and goes on without live updates. `onStreamError` says why, and `onStreamStatusChange` follows the stream's status.
 
@@ -89,7 +91,7 @@ export function Room({ room }: { room: string }) {
 `send` returns a value, and an effect may only return its cleanup, so call it in a block: `useEffect(() => { send(message) }, [send, message])`.
 </Callout>
 
-`error` holds the last error on the channel: a `RealtimeError` whose `code` tells a refused message, a failed handler and a channel ended with a reason apart, or what kept the channel from opening — the `ConfigurationError` of a proxy without `proxyPath.ws`, the `RealtimeValidationError` of a path parameter left empty while its value loads, any other failure as a `ConnectionError` — with `status` `disconnected`, and nothing thrown to the page. It is cleared when the channel connects again. `reconnect()` joins the channel again at once, as it does a stream: one its server ended — `4401` once a token expired — is joined anew, its messages read as before. Like a stream, a channel starts over — `lastMessage`, `error`, and `status` as `connecting` — when its method or variables change.
+`error` holds the last error on the channel: a `RealtimeError` whose `code` tells a refused message, a failed handler and a channel ended with a reason apart, or what kept the channel from opening — the `ConfigurationError` of a proxy without `proxyPath.ws`, the `RealtimeValidationError` of a path parameter left empty while its value loads, any other failure as a `ConnectionError` — with `status` `disconnected`, and nothing thrown to the page. It is cleared when the channel connects again. `reconnect()` joins the channel again at once, as it does a stream: one its server ended — `4401` once a token expired — is joined anew, its messages read as before. Like a stream, a channel starts over — `lastMessage`, `error`, and `status` as `connecting` — when its method or variables change. Its `onOpen` hears each time it opens, as a stream's does.
 
 A proxy caller opens its channels at `proxyPath.ws`, which has no default: see [createProxyQueryCaller](/docs/api/create-proxy-query-caller).
 

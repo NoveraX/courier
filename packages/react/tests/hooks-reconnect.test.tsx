@@ -4,7 +4,8 @@
  * `reconnect` from a stream's or a channel's hook, as a component calls it
  * once its user signed in anew: a live one reconnects at once, and one its
  * server ended is opened again — the same subscription, read as before, its
- * error cleared. What a channel keeps while it opens is bounded.
+ * error cleared. `onOpen` hears each time either opens: the first, and
+ * those after it. What a channel keeps while it opens is bounded.
  */
 import { RealtimeError } from "@noverax/courier/realtime";
 import { createMockSSESubscription, createMockWSChannel } from "@noverax/courier/testing";
@@ -69,9 +70,50 @@ describe("useSubscription's reconnect", () => {
 
     expect([reconnect.mock.calls.length, result.current.status]).toEqual([1, "connected"]);
   });
+  it("tells onOpen that the stream opened, and then that it opened again", async () => {
+    const subscribe: SubscribeFn = () =>
+      createMockSSESubscription(async function* () {
+        yield { data: 1 };
+      });
+    const onOpen = vi.fn();
+    const { result } = renderHook(() => useSubscription(subscribe, "live", "ticks", { onOpen }));
+    await waitFor(() => expect(result.current.status).toBe("disconnected"));
+
+    act(() => result.current.reconnect());
+
+    await waitFor(() => expect(onOpen).toHaveBeenCalledTimes(2));
+    expect(onOpen.mock.calls).toEqual([
+      [{ first: true, resumed: false }],
+      [{ first: false, resumed: false }],
+    ]);
+  });
 });
 
 describe("useChannel's reconnect", () => {
+  it("tells onOpen that the channel opened, and then that it opened again", async () => {
+    let joined: { close: (code?: number, reason?: string) => void } | undefined;
+    const channel: ChannelFn = () =>
+      createMockWSChannel<unknown, unknown>({
+        onJoin(ctx) {
+          joined ??= ctx;
+        },
+        onMessage: () => undefined,
+      });
+    const onOpen = vi.fn();
+    const { result } = renderHook(() => useChannel(channel, "chat", "room", { onOpen }));
+    await waitFor(() => expect(onOpen).toHaveBeenCalledTimes(1));
+    act(() => joined?.close(4401, "Token expired"));
+    await waitFor(() => expect(result.current.status).toBe("disconnected"));
+
+    act(() => result.current.reconnect());
+
+    await waitFor(() => expect(onOpen).toHaveBeenCalledTimes(2));
+    expect(onOpen.mock.calls).toEqual([
+      [{ first: true, resumed: false }],
+      [{ first: false, resumed: false }],
+    ]);
+  });
+
   it("joins a channel its server ended again, its messages read as before", async () => {
     let joins = 0;
     const channel: ChannelFn = vi.fn(() =>

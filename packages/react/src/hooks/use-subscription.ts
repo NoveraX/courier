@@ -1,14 +1,9 @@
-import type { ConnectionStatus, SSEEvent, Subscription } from "@noverax/courier/realtime";
-/* A namespace import, not named hooks: the package entry is reachable from
-   Server Components, and Next.js refuses to build a server module that names
-   a client-only hook such as useState among its imports. */
-import * as React from "react";
+import type { SSEEvent, Subscription } from "@noverax/courier/realtime";
 
 import type { CourierSubscriptionOptions, SubscriptionResult } from "../types";
-import { consumeStream, toError } from "./consume-stream";
-import { useEffectEvent } from "./effect-event";
-import { useKeyedStatus } from "./keyed-status";
-import { streamKeyOf } from "./stream-key";
+import type { LiveState, LiveTell } from "./live-types";
+import { readStream, toError } from "./read-stream";
+import { useLive } from "./use-live";
 
 /** A group hook's options, as `useSubscription` takes them untyped. */
 export type UseSubscriptionOptions<TData> = CourierSubscriptionOptions<TData, unknown>;
@@ -23,12 +18,10 @@ export type SubscribeFn = (
   variables?: unknown,
 ) => Subscription<unknown>;
 
-/** What one stream has delivered; `key` names the stream it belongs to. */
-interface StreamState<TData> {
-  key: string;
-  data: TData | undefined;
-  events: SSEEvent<TData>[];
-  error: Error | undefined;
+/** What one stream has delivered. */
+interface StreamState<TData> extends LiveState<Error> {
+  readonly data: TData | undefined;
+  readonly events: SSEEvent<TData>[];
 }
 
 /**
@@ -60,143 +53,48 @@ export function useSubscription<TData>(
   method: string,
   options?: UseSubscriptionOptions<TData>,
 ): SubscriptionResult<TData> {
-  const {
-    variables,
-    enabled = true,
-    optimisticData,
-    maxEvents = DEFAULT_MAX_EVENTS,
-    onData,
-    onError,
-    onStatusChange,
-  } = options ?? {};
-  const { key, variablesKey } = streamKeyOf(group, method, variables);
+  const optimisticData = options?.optimisticData;
+  const { state, status, close, reconnect } = useLive(
+    subscribe,
+    group,
+    method,
+    options,
+    (base): StreamState<TData> => ({ ...base, data: optimisticData, events: [] }),
+    readEvents<TData>,
+    toError,
+  );
+  const events = latestOf(state.events, maxEventsOf(options));
+  return { data: state.data, events, status, error: state.error, close, reconnect };
+}
 
-  const [stream, setStream] = React.useState(() => emptyStream(key, optimisticData));
-  const current = stream.key === key ? stream : emptyStream(key, optimisticData);
-  if (current !== stream) setStream(current);
-  const [status, reportStatus] = useKeyedStatus(key, enabled);
-
-  /* Called as the stream speaks, with what the component last rendered: a new
-     handler, or a new window of events, applies without reopening the stream. */
-  const handleData = useEffectEvent((event: SSEEvent<TData>) => onData?.(event));
-  const handleError = useEffectEvent((error: Error) => onError?.(error));
-  const handleStatus = useEffectEvent((next: ConnectionStatus) => onStatusChange?.(next));
-  const windowOf = useEffectEvent(() => maxEvents);
-
-  const subRef = React.useRef<Subscription<unknown> | null>(null);
-  /** Reads the subscription anew: its loop ends with each life, and a reconnect may open another. */
-  const readRef = React.useRef<(() => void) | null>(null);
-
-  const close = React.useCallback(() => {
-    subRef.current?.close();
-    subRef.current = null;
-    readRef.current = null;
-  }, []);
-
-  const reconnect = React.useCallback(() => {
-    const sub = subRef.current;
-    if (!sub) return;
-    /* A stream its server ended is opened again, and read again: its loop is over. */
-    const ended = sub.status === "disconnected";
-    setStream((prev) => (prev.error === undefined ? prev : { ...prev, error: undefined }));
-    sub.reconnect();
-    if (ended) readRef.current?.();
-  }, []);
-
-  React.useEffect(() => {
-    if (!enabled) return;
-
-    const vars = variablesKey ? (JSON.parse(variablesKey) as unknown) : undefined;
-    let active = true;
-    let sub: Subscription<unknown> | null = null;
-    let unsubStatus: (() => void) | undefined;
-    /* What a loop over a life before the last says is no longer the stream's. */
-    let life = 0;
-
-    const fail = (error: Error) => {
-      if (!active) return;
-      setStream((prev) => (prev.key === key ? { ...prev, error } : prev));
-      handleError(error);
-    };
-    const receive = (event: SSEEvent<TData>) => {
-      if (!active) return;
+/* Each event the stream's latest data, kept among its latest events, and handed to `onData`. */
+function readEvents<TData>(
+  stream: Subscription<unknown>,
+  tell: LiveTell<StreamState<TData>, Error, UseSubscriptionOptions<TData>>,
+): () => void {
+  return readStream<TData, StreamState<TData>, UseSubscriptionOptions<TData>>(
+    stream,
+    tell,
+    (event) => {
       /* Read here, not in the update, which React runs as it renders. */
-      const max = windowOf();
-      setStream((prev) =>
-        prev.key === key
-          ? {
-              key,
-              data: event.data,
-              events: latestOf([...prev.events, event], max),
-              error: undefined,
-            }
-          : prev,
-      );
-      handleData(event);
-    };
-    const report = (next: ConnectionStatus) => {
-      reportStatus({ key, status: next });
-      handleStatus(next);
-    };
-    const read = (opened: Subscription<unknown>) => {
-      const mine = ++life;
-      void consumeStream<TData>(
-        opened,
-        (event) => {
-          if (mine === life) receive(event);
-        },
-        (error) => {
-          if (mine === life) fail(error);
-        },
-      );
-    };
+      const max = maxEventsOf(tell.options());
+      tell.update((prev) => ({
+        ...prev,
+        data: event.data,
+        events: latestOf([...prev.events, event], max),
+        error: undefined,
+      }));
+      tell.options()?.onData?.(event);
+    },
+  );
+}
 
-    // Defer the actual subscribe to a microtask so React 19 StrictMode
-    // (dev-mode mount → cleanup → mount) tears down the first effect before
-    // any network I/O fires. Without this, StrictMode produces two real
-    // subscriptions and two duplicate Studio Timeline entries.
-    queueMicrotask(() => {
-      if (!active) return;
-      let opened: Subscription<unknown>;
-      try {
-        opened = subscribe(group, method, vars);
-      } catch (error) {
-        fail(toError(error));
-        report("disconnected");
-        return;
-      }
-      sub = opened;
-      subRef.current = opened;
-      readRef.current = () => read(opened);
-      /* The subscription is already opening by the time it is returned, so
-         its first status came and went before anyone listened. */
-      report(opened.status);
-      unsubStatus = opened.on("status", report);
-      read(opened);
-    });
-
-    return () => {
-      active = false;
-      unsubStatus?.();
-      sub?.close();
-      if (subRef.current === sub) {
-        subRef.current = null;
-        readRef.current = null;
-      }
-      reportStatus(undefined);
-    };
-  }, [enabled, group, method, key, variablesKey, subscribe, reportStatus]);
-
-  const events = latestOf(current.events, maxEvents);
-  return { data: current.data, events, status, error: current.error, close, reconnect };
+function maxEventsOf(options: { readonly maxEvents?: number | undefined } | undefined): number {
+  return options?.maxEvents ?? DEFAULT_MAX_EVENTS;
 }
 
 /* The latest `max` of a stream's events: the same list when it holds no more. */
 function latestOf<TData>(events: SSEEvent<TData>[], max: number): SSEEvent<TData>[] {
   if (events.length <= max) return events;
   return max > 0 ? events.slice(events.length - max) : [];
-}
-
-function emptyStream<TData>(key: string, optimisticData: TData | undefined): StreamState<TData> {
-  return { key, data: optimisticData, events: [], error: undefined };
 }

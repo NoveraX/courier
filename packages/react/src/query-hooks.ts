@@ -57,40 +57,36 @@ export function createQueryHooks(
 ): QueryHooks {
   const keyOf = (method: string, variables: unknown) =>
     buildQueryKey(source, groupName, method, variables);
+  /* What `useQuery` and `useSuspenseQuery` alike ask React Query for: the
+     endpoint's answer under its key, retried as asked unless cancelled. */
+  const readOptions = (
+    queryClient: QueryClient,
+    method: string,
+    options: HookOptions | undefined,
+  ) => {
+    const { variables, requestOptions, ...queryOptions } = options ?? {};
+    const queryKey = keyOf(method, variables);
+    return {
+      queryKey,
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        call.fetch(method, variables, requestOptions, signal),
+      ...queryOptions,
+      retry: retryUnlessCancelled(
+        queryClient,
+        queryKey,
+        queryOptions.retry,
+        requestOptions?.signal,
+      ),
+    };
+  };
 
   return {
     useQuery(method: string, options?: HookOptions) {
-      const { variables, requestOptions, ...queryOptions } = options ?? {};
-      const queryKey = keyOf(method, variables);
-      const queryClient = useQueryClient();
-      return useQuery({
-        queryKey,
-        queryFn: ({ signal }) => call.fetch(method, variables, requestOptions, signal),
-        ...queryOptions,
-        retry: retryUnlessCancelled(
-          queryClient,
-          queryKey,
-          queryOptions.retry,
-          requestOptions?.signal,
-        ),
-      });
+      return useQuery(readOptions(useQueryClient(), method, options));
     },
 
     useSuspenseQuery(method: string, options?: HookOptions) {
-      const { variables, requestOptions, ...queryOptions } = options ?? {};
-      const queryKey = keyOf(method, variables);
-      const queryClient = useQueryClient();
-      return useSuspenseQuery({
-        queryKey,
-        queryFn: ({ signal }) => call.fetch(method, variables, requestOptions, signal),
-        ...queryOptions,
-        retry: retryUnlessCancelled(
-          queryClient,
-          queryKey,
-          queryOptions.retry,
-          requestOptions?.signal,
-        ),
-      });
+      return useSuspenseQuery(readOptions(useQueryClient(), method, options));
     },
 
     useInfiniteQuery(method: string, options: InfiniteHookOptions) {

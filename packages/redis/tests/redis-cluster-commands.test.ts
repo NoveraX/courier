@@ -128,11 +128,13 @@ describe.skipIf(!available)(
       const envelope = { origin: "outsider", payload: forged, timestamp: Date.now() };
 
       await redis.client().publish(redis.prefix + CONTROL_CHANNEL, JSON.stringify(envelope));
-      await new Promise((resolve) => setTimeout(resolve, 200));
-      expect(held.closed).toBeUndefined();
-
+      /* A replica acts on commands in the order they came: taken, the forged one would have
+         closed the connection with its own code before the signed one that follows it. */
       await a.connections.disconnect({ meta: { userId: "u1" } }, { code: 4003, reason: "Banned" });
-      await expect.poll(() => held.closed?.code, { timeout: 5_000 }).toBe(4003);
+
+      await expect
+        .poll(() => held.closed, { timeout: 5_000 })
+        .toEqual({ code: 4003, reason: "Banned" });
     });
   },
 );

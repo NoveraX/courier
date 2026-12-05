@@ -33,7 +33,9 @@ afterEach(async () => {
 
 const evictOldest = { max: 2, onExceed: "evict-oldest" } as const;
 const reject = { max: 2, onExceed: "reject" } as const;
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/* Two milliseconds on, so leases taken one after another joined at different
+   moments of Redis's clock: the oldest is told by its time, not by its id. */
+const aMomentLater = () => new Promise((resolve) => setTimeout(resolve, 2));
 
 function store(ttlMs?: number) {
   return createRedisConnectionLeases({
@@ -48,9 +50,9 @@ describe.skipIf(!available)("createRedisConnectionLeases", { timeout: 20_000 }, 
     const leases = store();
 
     expect(await leases.acquire("key:a", "c1", evictOldest)).toEqual({ admitted: true, evict: [] });
-    await sleep(2);
+    await aMomentLater();
     expect(await leases.acquire("key:a", "c2", evictOldest)).toEqual({ admitted: true, evict: [] });
-    await sleep(2);
+    await aMomentLater();
     expect(await leases.acquire("key:a", "c3", evictOldest)).toEqual({
       admitted: true,
       evict: ["c1"],
@@ -81,14 +83,24 @@ describe.skipIf(!available)("createRedisConnectionLeases", { timeout: 20_000 }, 
 
   it("lets a lease lapse unless it is renewed, and keeps one that is", async () => {
     const leases = store(2_000);
+    const kept = { scope: "key:a", lease: "kept", heldMs: 0 };
     await leases.acquire("key:a", "kept", reject);
     await leases.acquire("key:a", "lapsing", reject);
+    expect(await leases.acquire("key:a", "new", reject)).toEqual({ admitted: false });
 
-    await sleep(1_000);
-    await leases.renew([{ scope: "key:a", lease: "kept", heldMs: 1_000 }]);
-    await sleep(1_400);
+    /* Asked until "lapsing" is out of time on Redis's clock, however late a
+       busy machine asks, and "kept" renewed each time before. */
+    await expect
+      .poll(
+        async () => {
+          await leases.renew([kept]);
+          return leases.acquire("key:a", "new", reject);
+        },
+        { timeout: 10_000, interval: 200 },
+      )
+      .toEqual({ admitted: true, evict: [] });
+    await leases.renew([kept]);
 
-    expect(await leases.acquire("key:a", "new", reject)).toEqual({ admitted: true, evict: [] });
     expect(await leases.acquire("key:a", "newer", reject)).toEqual({ admitted: false });
   });
 
@@ -187,9 +199,9 @@ describe.skipIf(!available)(
       const b = replica();
       await expect.poll(() => adapters.every((p) => p.stats().channels.confirmed >= 1)).toBe(true);
       const onA = await connect(a, "u1");
-      await sleep(2);
+      await aMomentLater();
       const onB = await connect(b, "u1");
-      await sleep(2);
+      await aMomentLater();
 
       const newest = await connect(b, "u1");
 

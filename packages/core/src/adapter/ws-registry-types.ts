@@ -130,8 +130,13 @@ export interface RegistryEntry {
   meta: Record<string, unknown>;
   connectedAt: number;
   sendRaw: (msg: WSMessage) => void;
-  /** Send a notice encoded once for every connection: an event, which a slow reader loses */
-  sendEncoded: (encoded: string) => void;
+  /**
+   * Send a frame encoded once for every connection — a notice, or a topic's
+   * event no sequence numbers: an event, which a slow reader loses; one of
+   * `topic`, its subscription is told `resync` and run anew once the client
+   * has caught up
+   */
+  sendEncoded: (encoded: string, topic?: string) => void;
   /**
    * Send a frame of a topic's sequence — an event, a `skip`, or, as
    * `control`, a `resync` — with the position it brings the count to: while

@@ -28,9 +28,10 @@ async function deliver(
   encoded: string,
   exclude: string | undefined,
   batch: Batch,
+  topic?: string,
 ): Promise<void> {
   for (const id of ids) {
-    if (id !== exclude) entries.get(id)?.sendEncoded(encoded);
+    if (id !== exclude) entries.get(id)?.sendEncoded(encoded, topic);
     if (++batch.sent % BATCH_SIZE === 0) await yieldTick();
   }
 }
@@ -143,7 +144,7 @@ export async function broadcastToBaseTopic(
     const subscriberIds = targets.topicManager?.subscribers(topic);
     if (!subscriberIds?.size) continue;
     const encoded = encodeMessage({ type: "data", topic, payload: data });
-    await deliver(targets.entries, [...subscriberIds], encoded, exclude, batch);
+    await deliver(targets.entries, [...subscriberIds], encoded, exclude, batch, topic);
   }
 }
 
@@ -151,7 +152,7 @@ export async function broadcastToBaseTopic(
  * Tell every subscription of every topic this replica counts that its
  * sequence may have missed events — the pub/sub adapter was away, and no
  * log keeps what it missed — letting go of the history kept of each, so
- * nothing from before is resumed.
+ * nothing from before is resumed; and run each anew.
  *
  * @param targets - The connections, their subscriptions and the topics' sequences
  * @example
@@ -162,9 +163,50 @@ export async function broadcastToBaseTopic(
 export function resyncEvery(targets: BroadcastTargets): void {
   for (const topic of [...targets.sequences.topics()]) {
     targets.history?.drop(topic);
-    const position = targets.sequences.position(topic);
-    const frame = encodeMessage({ type: "resync", topic, ...position });
-    for (const id of targets.topicManager?.subscribers(topic) ?? [])
-      targets.entries.get(id)?.sendTopicEvent(topic, position, frame, "control");
+    resyncTopic(targets, topic, targets.sequences.position(topic));
   }
+}
+
+/**
+ * Tell each subscription of a topic on this replica that the topic's
+ * sequence goes on from `position` and that what it holds may be stale —
+ * events before it never reached it — and run it anew: its channel leaves
+ * and joins again, its generator runs again, its relay subscribes upstream
+ * again, and what that sends as it starts, a snapshot, follows the
+ * `resync`. A subscription still opening is left to begin, as it reads
+ * what stands after.
+ *
+ * @param targets - The connections and their subscriptions
+ * @param topic - The qualified topic
+ * @param position - Where its sequence goes on from
+ * @example
+ * ```ts
+ * resyncTopic(targets, topic, { seq: 41, epoch: "k2m9x" });
+ * ```
+ */
+export function resyncTopic(
+  targets: BroadcastTargets,
+  topic: string,
+  position: TopicPosition,
+): void {
+  const frame = resyncFrame(topic, position);
+  for (const id of [...(targets.topicManager?.subscribers(topic) ?? [])]) {
+    targets.entries.get(id)?.sendTopicEvent(topic, position, frame, "control");
+    targets.topicManager?.get(id, topic)?.restart?.();
+  }
+}
+
+/**
+ * The `resync` of a topic whose sequence goes on from `position`.
+ *
+ * @param topic - The qualified topic
+ * @param position - Where its sequence goes on from
+ * @returns The frame, encoded
+ * @example
+ * ```ts
+ * resyncFrame(topic, { seq: 41, epoch: "k2m9x" }); // '{"type":"resync",…}'
+ * ```
+ */
+export function resyncFrame(topic: string, position: TopicPosition): string {
+  return encodeMessage({ type: "resync", topic, ...position });
 }

@@ -73,7 +73,10 @@ export interface WSHandlerConfig<TConnect extends ConnectResult = ConnectResult>
    * loses a topic's events — `data` and `skip` — until it catches up
    * (default 1MB). What it is told of its subscriptions — a confirmation, an
    * end, a `resync`, a ping — is sent all the same, and a subscription that
-   * resumes while an event is dropped is answered `recovered: false`.
+   * resumes while an event is dropped is answered `recovered: false`. Once
+   * the client has caught up, a subscription running when one of its events
+   * was dropped is told `resync` and run anew: its channel joins again, its
+   * generator runs again, its relay subscribes upstream again.
    */
   maxBufferedAmount?: number | undefined;
   /**
@@ -223,7 +226,10 @@ export interface WSHandlerConfig<TConnect extends ConnectResult = ConnectResult>
   onError?:
     | ((info: { connectionId: string; meta: ConnectionMeta<TConnect>; error: Error }) => void)
     | undefined;
-  /** Called when a topic's event is dropped for a client that reads too slowly */
+  /**
+   * Called when an event is dropped for a client that reads too slowly: a
+   * topic's, or a notice to every connection, which has no `topic`
+   */
   onMessageDrop?:
     | ((info: { connectionId: string; topic: string | undefined; bufferedAmount: number }) => void)
     | undefined;
@@ -335,6 +341,23 @@ export interface WSSubscriptionEntry {
   cleanup: () => void | Promise<void>;
   /** Channel message handler — called on incoming "message" for this topic */
   onMessage?: (payload: unknown) => void | Promise<void>;
+  /**
+   * Whether its handler has begun: its channel's `onJoin` was called, its
+   * generator runs, its relay's upstream subscription opened. What its client loses
+   * before then its start accounts for — it answers `recovered: false`, and
+   * its handler reads what stands after — and what it loses after, not.
+   */
+  readonly begun?: boolean | undefined;
+  /**
+   * Run its handler anew once it has begun, its client told `resync` first:
+   * what it was sent may be incomplete — its topic's sequence broke, or a
+   * frame of it was dropped for a slow reader. A channel leaves and joins
+   * again on handlers made anew and a push runs its generator again, each
+   * with `recovered` false; a relay subscribes upstream again. What it sends
+   * as it starts follows the `resync`. One that has not begun is left to
+   * begin: what it begins with is read after.
+   */
+  restart?: (() => void) | undefined;
 }
 
 /** What a subscription is opened with, besides its topic, its handler and its variables. */

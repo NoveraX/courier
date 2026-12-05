@@ -7,9 +7,11 @@ import { encodeMessage } from "../realtime/ws/ws-protocol";
 import { generateRequestId, PLAYGROUND_RID_PARAM, playgroundRidOf, studioHooks } from "../studio";
 import { randomId } from "../utils/random-id";
 import { servedSources } from "./served-sources";
-import { createBackpressure, type FrameKind, kindOf } from "./ws-backpressure";
+import { bufferLimitOf, createBackpressure, type FrameKind, kindOf } from "./ws-backpressure";
+import { createDropRepair } from "./ws-drop-repair";
 import type { PubSubBridge } from "./ws-pubsub-bridge";
 import { createBucket, type RateLimitBucket } from "./ws-rate-limit";
+import { resyncFrame } from "./ws-registry-broadcast";
 import type { InternalConnectionRegistry } from "./ws-registry-types";
 import type { ResumeGate } from "./ws-resume";
 import type { WSSession } from "./ws-session";
@@ -72,8 +74,10 @@ export interface WSSocketContext {
   /**
    * Send a frame encoded once for every connection it goes to — an event
    * unless `kind` says otherwise, dropped while the client reads too slowly
+   * — of `topic`, when it is one's: a subscription an event of was dropped
+   * is told `resync` and run anew once the client has caught up
    */
-  sendEncoded: (encoded: string, kind?: FrameKind) => void;
+  sendEncoded: (encoded: string, kind?: FrameKind, topic?: string) => void;
   /**
    * The events dropped so far for a slow reader: one dropped while a
    * subscription opens may be one it missed, so it did not recover
@@ -170,9 +174,22 @@ export function buildContext(
     // valid URL, and a corrupted one is the upstream proxy/handshake's bug.
     playgroundRequestId = undefined;
   }
-  const backpressure = createBackpressure(ws, session, config, connectionId);
+  /* A subscription an event of was dropped is told `resync` and run anew once the client has
+     caught up; one let go of, or replaced, meanwhile is not the client's any more. */
+  const repairs = createDropRepair(ws, bufferLimitOf(config), (entry) => {
+    if (topicManager.get(connectionId, entry.topic) !== entry) return false;
+    const position = registry.positionOf(entry.topic);
+    ctx.sendEncoded(resyncFrame(entry.topic, position), "control", entry.topic);
+    entry.restart?.();
+    return true;
+  });
+  /* One still opening is not: what it begins with is read after, and it answers `recovered: false`. */
+  const backpressure = createBackpressure(ws, session, config, connectionId, (topic) => {
+    const entry = topicManager.get(connectionId, topic);
+    if (entry?.begun) repairs.dropped(entry);
+  });
 
-  return {
+  const ctx: WSSocketContext = {
     connectionId,
     requestId,
     playgroundRequestId,
@@ -185,10 +202,14 @@ export function buildContext(
     bridge,
     topicManager,
     sendMessage: (msg) => {
-      if (backpressure.admits(kindOf(msg.type), msg.topic)) ws.send(encodeMessage(msg));
+      const kind = kindOf(msg.type);
+      /* An event of a subscription told `resync` just now is of the run before: none of it follows. */
+      if (repairs.check(msg.topic) && kind === "event") return;
+      if (backpressure.admits(kind, msg.topic)) ws.send(encodeMessage(msg));
     },
-    sendEncoded: (encoded, kind = "event") => {
-      if (backpressure.admits(kind, undefined)) ws.send(encoded);
+    sendEncoded: (encoded, kind = "event", topic) => {
+      if (repairs.check(topic) && kind === "event") return;
+      if (backpressure.admits(kind, topic)) ws.send(encoded);
     },
     get dropped() {
       return backpressure.dropped;
@@ -218,4 +239,5 @@ export function buildContext(
     refusals,
     session,
   };
+  return ctx;
 }

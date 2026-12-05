@@ -4,8 +4,9 @@
  * subscription resumes from the log on any replica, what comes live
  * meanwhile held until what it missed is sent; events a replica missed are
  * read from the log and sent before the next, or, when the log no longer
- * keeps them or began another sequence, the subscribers are told `resync`;
- * and back from an outage, a replica catches each topic up from the log.
+ * keeps them or began another sequence, the subscribers are told `resync`
+ * and run anew; and back from an outage, a replica catches each topic up
+ * from the log.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -196,7 +197,7 @@ describe("a topic's events on replicas that share a log", () => {
     expect(resyncsOf(there)).toEqual([]);
   });
 
-  it("are followed by resync where the log no longer keeps what a replica missed", async () => {
+  it("are followed by resync, the subscription joining again, where the log no longer keeps what a replica missed", async () => {
     const bus = createMemoryBus({ log: { maxEvents: 1 } });
     const a = serve(bus.replica("a"));
     const there = open(serve(losing(bus.replica("b"), [2, 3])));
@@ -211,9 +212,10 @@ describe("a topic's events on replicas that share a log", () => {
         [4, "four"],
       ]);
     expect(resyncsOf(there)).toEqual([{ type: "resync", topic: ROOM, seq: 3, epoch }]);
+    await expect.poll(() => joined).toEqual([false, false]);
   });
 
-  it("are followed by resync once the log began another sequence", async () => {
+  it("are followed by resync, the subscription joining again, once the log began another sequence", async () => {
     const bus = createMemoryBus({ log: {} });
     const a = serve(bus.replica("a"));
     const renewed = (logged: LoggedPosition) =>
@@ -231,6 +233,7 @@ describe("a topic's events on replicas that share a log", () => {
         [1, "three"],
       ]);
     expect(resyncsOf(there)).toEqual([{ type: "resync", topic: ROOM, seq: 0, epoch: "renewed" }]);
+    await expect.poll(() => joined).toEqual([false, false]);
   });
 
   it("are caught up from the log once a replica's adapter is back from an outage", async () => {

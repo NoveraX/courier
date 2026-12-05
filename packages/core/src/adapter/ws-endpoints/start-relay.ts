@@ -9,26 +9,18 @@ import { describeFailure } from "../../realtime/describe-failure";
 import type { RealtimeError } from "../../realtime/errors";
 import { isFinalError } from "../../realtime/final-errors";
 import { WS_CODE } from "../../realtime/ws/ws-codes";
-import { credentialsFor } from "../../realtime/ws/ws-credentials";
-import type { WSConnectionConfig } from "../../realtime/ws/ws-types";
 import { channelAddress } from "../../transport/direct/channel-address";
-import {
-  socketTransportOf,
-  transportOf,
-  transportOwnerOf,
-} from "../../transport/direct/source-transport";
 import { sourceHeadersOf } from "../../transport/direct/stream-request";
-import { streamStatusEvent } from "../../transport/instrument/stream-status";
-import { watchConnection } from "../../transport/instrument/watch-connection";
-import { lazyChannel } from "../../transport/lazy-streams";
 import { layerHeaders } from "../../utils/layer-headers";
-import { sha256Hex } from "../../utils/sha256-hex";
 import type { TransportOpened } from "../../utils/transport-middleware";
 import type { WSSocketContext } from "../ws-context";
 import { closeSubscriptionEntry, holdSubscription } from "../ws-dispatch-helpers";
+import { resyncFrame } from "../ws-registry-broadcast";
+import { sendTopicFrame } from "../ws-resume";
 import { sendSubscriptionEnd } from "../ws-subscription-end";
-import type { SubscriptionOpening } from "../ws-types";
+import type { SubscriptionOpening, WSSubscriptionEntry } from "../ws-types";
 import { emitChannelMessage } from "./emit-channel-message";
+import { openUpstream, releaseUpstream, type Upstream, upstreamOptions } from "./relay-upstream";
 
 /** What a client hears of a message the upstream had no room to take. */
 const NOT_RELAYED = {
@@ -64,6 +56,16 @@ export interface RelayTarget {
  * client leaving lets go of the upstream subscription. Studio, when it
  * watches, is told how the upstream connection stands and why one ended.
  *
+ * What the upstream could not vouch for — it reconnected without
+ * recovering what it missed, or its server told it `resync` — the client
+ * is told as `resync` too, and what the upstream's handler sends as it
+ * starts over follows. Told to start over itself — a frame of it was
+ * dropped for a slow reader, or its topic's sequence broke here — the
+ * relay lets go of its upstream subscription and subscribes again, so the
+ * upstream's handler runs anew; one the subscriptions relayed alike still
+ * hold upstream is joined as it runs, and the client, told `resync`,
+ * reads the state again.
+ *
  * @param ctx - The client's socket
  * @param topic - The topic the client is subscribed under
  * @param target - The channel
@@ -88,22 +90,17 @@ export function startRelay(
   const { api, group, method } = target;
   const address = channelAddress(api, opened.options, group, method, variables);
   const sent = layerHeaders(sourceHeadersOf(opened.options), opened.headers);
-  const options = upstreamOptions(target, opened.options, sent);
-  /* The channel client loads with the first relayed channel. */
-  const upstream = lazyChannel(import("../../realtime/ws-channel-client"), ({ executeWSChannel }) =>
-    executeWSChannel<unknown, unknown>(address.url, address.topic, variables, options),
-  );
-  const unwatch =
-    record && ctx.dt.onStreamStatus
-      ? watchConnection(upstream, (status, reconnect) =>
-          ctx.dt.onStreamStatus?.(streamStatusEvent(record.requestId, status, reconnect)),
-        )
-      : undefined;
+  const options = upstreamOptions(api, group, opened.options, sent);
   let ended = false;
+  /* An error the upstream reports while it takes a message — one too large —
+     reaches the client on its own, so the message's drop is not told twice. */
+  let refusedWhileSending = false;
+  let current: Upstream;
+
   const end = (error?: RealtimeError): void => {
     if (ended) return;
     ended = true;
-    unwatch?.();
+    current.unwatch?.();
     sendSubscriptionEnd(
       ctx,
       topic,
@@ -111,57 +108,70 @@ export function startRelay(
       error && describeFailure(error, "Upstream subscription failed"),
     );
     closeSubscriptionEntry(ctx, record, error ? "error" : "complete");
-    void ctx.topicManager.unsubscribe(ctx.connectionId, topic);
+    void ctx.topicManager.release(ctx.connectionId, entry);
   };
-  upstream.on("data", (payload) => {
-    ctx.sendMessage({ type: "data", topic, payload });
-    emitChannelMessage(ctx, record, payload, "data");
-  });
-  /* An error the upstream reports while it takes a message — one too large —
-     reaches the client on its own, so the message's drop is not told twice. */
-  let refusedWhileSending = false;
-  /* The upstream marks the error it ended its subscription on: that one the
-     close carries, as the client's end; any other reaches the client as an
-     error of its own. */
-  upstream.on("error", (error) => {
-    refusedWhileSending = true;
-    if (ended || isFinalError(error)) return;
-    ctx.sendMessage({ type: "error", topic, error: describeFailure(error, "Upstream error") });
-  });
-  upstream.on("close", (info) => end(info.reason === "failed" ? info.error : undefined));
-  holdSubscription(ctx, {
+
+  const subscribe = (): Upstream => {
+    const upstream = openUpstream(ctx, record, address, variables, options);
+    const { channel } = upstream;
+    const live = (): boolean => !ended && !upstream.released;
+    channel.on("data", (payload) => {
+      if (!live()) return;
+      ctx.sendMessage({ type: "data", topic, payload });
+      emitChannelMessage(ctx, record, payload, "data");
+    });
+    /* The upstream marks the error it ended its subscription on: that one the
+       close carries, as the client's end; any other reaches the client as an
+       error of its own. */
+    channel.on("error", (error) => {
+      if (!live()) return;
+      refusedWhileSending = true;
+      if (isFinalError(error)) return;
+      ctx.sendMessage({ type: "error", topic, error: describeFailure(error, "Upstream error") });
+    });
+    channel.on("open", ({ first, resumed }) => {
+      if (!live()) return;
+      upstream.opened = true;
+      if (first || resumed) return;
+      const position = ctx.registry.positionOf(topic);
+      sendTopicFrame(ctx, topic, position, resyncFrame(topic, position), "control");
+    });
+    channel.on("close", (info) => {
+      if (live()) end(info.reason === "failed" ? info.error : undefined);
+    });
+    return upstream;
+  };
+
+  const entry: WSSubscriptionEntry = {
     topic,
     authorized,
     record,
     cleanup: async () => {
       ended = true;
-      unwatch?.();
-      upstream.close();
+      releaseUpstream(current);
     },
     onMessage: async (payload) => {
       refusedWhileSending = false;
-      const kept = upstream.send(payload);
-      if (kept || refusedWhileSending || ended || upstream.status === "disconnected") return;
+      const { channel } = current;
+      const kept = channel.send(payload);
+      if (kept || refusedWhileSending || ended || channel.status === "disconnected") return;
       /* No room left to hold it while the upstream comes back or drains:
          dropped there, it was only warned of in this server's log. */
       ctx.sendMessage({ type: "error", topic, error: NOT_RELAYED });
     },
-  });
-}
-
-/* An upstream socket opened with these headers on its handshake, shared by
-   the subscriptions relayed with the same: named by their digest, so the
-   credentials do not sit in the pool's keys. */
-async function upstreamOptions(
-  { api, group }: RelayTarget,
-  source: unknown,
-  sent: Record<string, string>,
-): Promise<Partial<WSConnectionConfig>> {
-  const shareKey = await sha256Hex(JSON.stringify(Object.entries(sent).sort()));
-  const credentials = () => credentialsFor(sent, undefined);
-  const resolved = transportOf(api, source, group);
-  const transport = socketTransportOf(resolved);
-  if (Object.keys(transport).length === 0) return { shareKey, credentials };
-  const owner = `${transportOwnerOf(api)}${resolved.key && `:${resolved.key}`}`;
-  return { ...transport, shareKey: `${shareKey}:${owner}`, credentials };
+    get begun() {
+      return current.opened;
+    },
+    restart: () => {
+      if (ended || !current.opened) return;
+      /* Let go of first: a channel opened beside it would join the subscription it holds, and
+         the upstream's handler would not run anew. */
+      releaseUpstream(current);
+      current = subscribe();
+    },
+  };
+  /* The subscription it takes the place of lets go of its upstream first, as it is ended at
+     once; this one's is opened on the client once that has loaded, a step later at least. */
+  current = subscribe();
+  holdSubscription(ctx, entry);
 }

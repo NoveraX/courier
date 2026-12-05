@@ -1,7 +1,7 @@
 export const metadata = {
   title: "Redis Adapters",
   description: "Scale Courier realtime across multiple replicas with Redis Pub/Sub, Streams, and Presence adapters.",
-  updated: "2026-11-15",
+  updated: "2026-12-05",
 }
 
 ## When You Need Redis
@@ -76,7 +76,7 @@ const pubsub = createRedisPubSub({
 })
 ```
 
-Each topic keeps its last `maxEvents` events, trimmed as Redis trims a stream, a few more at times, for `ttlMs` after its last event. A replica that missed events while its connection was down reads them from the log and sends them first. A topic whose keys Redis lost begins its sequence anew in another epoch, and its subscribers are told `resync`. What is appended while Redis is away, or slow to answer, waits in the queue, in order with what is published. Every replica must keep the log, or none: with a log, a replica delivers no event the log did not number.
+Each topic keeps its last `maxEvents` events, trimmed as Redis trims a stream, a few more at times, for `ttlMs` after its last event. A replica that missed events while its connection was down reads them from the log and sends them first. A topic whose keys Redis lost begins its sequence anew in another epoch, and its subscribers are told `resync` and start over: a channel from `onJoin`, a push from the start of its generator. What is appended while Redis is away, or slow to answer, waits in the queue, in order with what is published. Every replica must keep the log, or none: with a log, a replica delivers no event the log did not number.
 
 ## Stream Adapter
 

@@ -18,4 +18,6 @@ export const WS_SERVER_LIMITS = {
   RESUME_HELD_FRAMES: 1_000,
   /** Events of a topic held while a replica reads the ones it missed from the log; the rest are read later too */
   LOG_WAITING_EVENTS: 1_000,
+  /** How often a socket that dropped a subscription's events is checked for having caught up, while nothing is sent to it, so the subscription is run anew (100 ms) */
+  DRAIN_CHECK_MS: 100,
 } as const;

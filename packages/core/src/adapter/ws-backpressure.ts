@@ -29,6 +29,20 @@ export function kindOf(type: WSMessageType): FrameKind {
   return type === "data" || type === "skip" ? "event" : "control";
 }
 
+/**
+ * The bytes a socket's buffer may hold before its events are dropped.
+ *
+ * @param config - The handler's `maxBufferedAmount`, if any
+ * @returns The limit: `LIMITS.MAX_BUFFERED_AMOUNT` unless the handler sets one
+ * @example
+ * ```ts
+ * bufferLimitOf({ maxBufferedAmount: 65_536 }); // 65536
+ * ```
+ */
+export function bufferLimitOf(config: Pick<WSHandlerConfig, "maxBufferedAmount">): number {
+  return config.maxBufferedAmount ?? LIMITS.MAX_BUFFERED_AMOUNT;
+}
+
 /** What a connection may send now, and what it has dropped for a slow reader. */
 export interface Backpressure {
   /**
@@ -50,6 +64,7 @@ export interface Backpressure {
  * @param session - The connection's session, which closes a slow consumer
  * @param config - `maxBufferedAmount`, `maxConsecutiveDrops`, `onMessageDrop`
  * @param connectionId - The connection, as a drop is reported
+ * @param lost - Told of each topic an event was dropped of
  * @returns The guard
  * @example
  * ```ts
@@ -62,8 +77,9 @@ export function createBackpressure(
   session: WSSession,
   config: WSHandlerConfig,
   connectionId: string,
+  lost?: (topic: string) => void,
 ): Backpressure {
-  const maxBuf = config.maxBufferedAmount ?? LIMITS.MAX_BUFFERED_AMOUNT;
+  const maxBuf = bufferLimitOf(config);
   const maxConsecutiveDrops = config.maxConsecutiveDrops ?? LIMITS.MAX_CONSECUTIVE_DROPS;
   let consecutiveDrops = 0;
   let dropped = 0;
@@ -82,6 +98,7 @@ export function createBackpressure(
         `Buffer overflow — dropped (conn=${connectionId}, buf=${ws.bufferedAmount}, drops=${consecutiveDrops})`,
       );
       config.onMessageDrop?.({ connectionId, topic, bufferedAmount: ws.bufferedAmount });
+      if (topic !== undefined) lost?.(topic);
       if (maxConsecutiveDrops > 0 && consecutiveDrops >= maxConsecutiveDrops) {
         log.warn(`Persistent overflow — closing slow connection (conn=${connectionId})`);
         session.close({ kind: "slow-consumer" });

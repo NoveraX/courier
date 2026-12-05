@@ -78,7 +78,7 @@ export function activateConnection(
     meta: ctx.meta,
     connectedAt: Date.now(),
     sendRaw: ctx.sendMessage,
-    sendEncoded: ctx.sendEncoded,
+    sendEncoded: (encoded, topic) => ctx.sendEncoded(encoded, "event", topic),
     sendTopicEvent: (topic, position, encoded, kind) =>
       sendTopicFrame(ctx, topic, position, encoded, kind),
   });

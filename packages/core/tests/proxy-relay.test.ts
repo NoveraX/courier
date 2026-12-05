@@ -26,9 +26,11 @@ import {
   type UpgradeServer,
 } from "../src/node";
 import { createProxyCaller } from "../src/proxy-caller";
+import type { AdapterState, PubSubAdapter } from "../src/realtime/adapters";
 import { clearWSConnectionPool } from "../src/realtime/caller-ws";
 import { ForbiddenError, type RealtimeError } from "../src/realtime/errors";
-import type { Subscription } from "../src/realtime/subscription-types";
+import { createMemoryBus } from "../src/realtime/memory-bus";
+import type { OpenInfo, Subscription } from "../src/realtime/subscription-types";
 import { studioHooks } from "../src/studio";
 import type { StreamStatusEvent } from "../src/studio/hooks-stream";
 
@@ -577,6 +579,78 @@ describe("a channel another server serves, through the proxy", () => {
 
     await expect.poll(() => errors.map((error) => error.code), { timeout: 2_000 }).toEqual([4413]);
     room.close();
+    vi.restoreAllMocks();
+  });
+});
+
+/** A pub/sub adapter that goes away and comes back as `outage()` says, its log none. */
+function flakyAdapter(): { pubsub: PubSubAdapter; outage: () => void } {
+  const listeners = new Set<(state: AdapterState) => void>();
+  const pubsub: PubSubAdapter = {
+    ...createMemoryBus().replica("replica"),
+    onStateChange: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+  const outage = (): void => {
+    for (const listener of listeners) listener("degraded");
+    for (const listener of listeners) listener("ready");
+  };
+  return { pubsub, outage };
+}
+
+/** A client's room relayed by a proxy, once the upstream has confirmed it: a message relayed was answered. */
+async function confirmedRoom(upstreamConfig?: WSHandlerConfig, proxyConfig?: WSHandlerConfig) {
+  const api = relayedChat(await channelServer(upstreamConfig));
+  const proxy = await serveChannels({ chat: api }, "/api/ws", proxyConfig);
+  const caller = createProxyCaller(routesOf(api, "chat"), {
+    proxyPath: { ws: `${proxy.replace("http", "ws")}/api/ws` },
+  });
+  const room = caller.live.room({ room: "r1" });
+  closers.push(async () => room.close());
+  const heard: string[] = [];
+  const opens: OpenInfo[] = [];
+  room.on("data", (line) => heard.push(line.text));
+  room.on("open", (info) => opens.push(info));
+  /* What is sent before the upstream confirms the subscription waits for it there. */
+  room.send({ text: "hi" });
+  await expect.poll(() => heard, { timeout: 2_000 }).toEqual(["welcome to r1", "echo hi"]);
+  return { heard, opens };
+}
+
+describe("a relayed channel whose sequence breaks", () => {
+  it("tells the client resync as its upstream is told it, then relays the upstream's join again", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const upstream = flakyAdapter();
+    const { heard, opens } = await confirmedRoom({ pubsub: upstream.pubsub });
+
+    upstream.outage();
+
+    await expect
+      .poll(() => heard, { timeout: 2_000 })
+      .toEqual(["welcome to r1", "echo hi", "welcome to r1"]);
+    expect(opens).toEqual([
+      { first: true, resumed: false },
+      { first: false, resumed: false },
+    ]);
+    vi.restoreAllMocks();
+  });
+
+  it("subscribes upstream again when told resync itself, so the upstream joins again", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const proxy = flakyAdapter();
+    const { heard, opens } = await confirmedRoom(undefined, { pubsub: proxy.pubsub });
+
+    proxy.outage();
+
+    await expect
+      .poll(() => heard, { timeout: 2_000 })
+      .toEqual(["welcome to r1", "echo hi", "welcome to r1"]);
+    expect(opens).toEqual([
+      { first: true, resumed: false },
+      { first: false, resumed: false },
+    ]);
     vi.restoreAllMocks();
   });
 });

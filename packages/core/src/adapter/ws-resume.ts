@@ -48,7 +48,7 @@ export function sendTopicFrame(
 ): void {
   const gate = ctx.resuming.size === 0 ? undefined : ctx.resuming.get(topic);
   if (!gate) {
-    ctx.sendEncoded(encoded, kind);
+    ctx.sendEncoded(encoded, kind, topic);
     return;
   }
   const { upTo } = gate;
@@ -59,8 +59,8 @@ export function sendTopicFrame(
   }
   gate.overflowed = true;
   ctx.resuming.delete(topic);
-  for (const [frame, held] of gate.held.splice(0)) ctx.sendEncoded(frame, held);
-  ctx.sendEncoded(encoded, kind);
+  for (const [frame, held] of gate.held.splice(0)) ctx.sendEncoded(frame, held, topic);
+  ctx.sendEncoded(encoded, kind, topic);
 }
 
 /**
@@ -93,7 +93,7 @@ export function resumeSubscription(
 /* What the handler's history kept since the position the client sent. */
 function sendKept(ctx: WSSocketContext, topic: string, since: unknown): boolean {
   const missed = since === undefined ? undefined : ctx.registry.eventsAfter(topic, since);
-  for (const frame of missed ?? []) ctx.sendEncoded(frame);
+  for (const frame of missed ?? []) ctx.sendEncoded(frame, "event", topic);
   return missed !== undefined;
 }
 
@@ -116,7 +116,7 @@ async function resumeOnceTaken(
   } finally {
     if (ctx.resuming.get(topic) === gate) {
       ctx.resuming.delete(topic);
-      for (const [frame, kind] of gate.held) ctx.sendEncoded(frame, kind);
+      for (const [frame, kind] of gate.held) ctx.sendEncoded(frame, kind, topic);
       /* What an event still on its way owes the subscription follows what the gate held, but
          none the position it resumes to counts: those were resumed, or are before what it owes. */
       if (gate.upTo) ctx.registry.sendOwed(topic, ctx.connectionId, gate.upTo);
@@ -145,7 +145,8 @@ async function resumeFromLog(
   if (!events || gate.overflowed || !wholeRange(events, from, upTo.seq)) return false;
   /* A subscription its client ended while the log was read is sent nothing of it. */
   if (!ctx.topicManager.has(ctx.connectionId, topic)) return false;
-  for (const event of events) ctx.sendEncoded(frameOf(topic, event, ctx.connectionId));
+  for (const event of events)
+    ctx.sendEncoded(frameOf(topic, event, ctx.connectionId), "event", topic);
   return true;
 }
 

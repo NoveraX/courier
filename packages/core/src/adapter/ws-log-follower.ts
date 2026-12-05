@@ -2,7 +2,7 @@ import type { RefusalLog } from "../logger/refusal-log";
 import type { LoggedPosition, TopicLog } from "../realtime/adapters";
 import { encodeMessage } from "../realtime/ws/ws-protocol";
 import { askLog, wholeRange } from "./ws-log-reads";
-import { type BroadcastTargets, deliverToTopic } from "./ws-registry-broadcast";
+import { type BroadcastTargets, deliverToTopic, resyncTopic } from "./ws-registry-broadcast";
 import { WS_SERVER_LIMITS } from "./ws-server-limits";
 import type { TopicPosition } from "./ws-topic-sequences";
 
@@ -29,7 +29,7 @@ export interface LogFollower {
  * that comes after events this replica never got waits while those are
  * read from the log and sent first; and where the log no longer keeps
  * them, does not answer in time, or began another sequence, the
- * subscribers are told `resync` before it.
+ * subscribers are told `resync` before it, and run anew.
  *
  * @param targets - The connections, their subscriptions and the topics' sequences
  * @param log - The adapter's log
@@ -50,17 +50,11 @@ export function createLogFollower(
   /* The topics whose missed events are being read, each with what came meanwhile. */
   const filling = new Map<string, Waiting[]>();
 
-  function resync(topic: string, position: TopicPosition): void {
-    const frame = encodeMessage({ type: "resync", topic, ...position });
-    for (const id of targets.topicManager?.subscribers(topic) ?? [])
-      targets.entries.get(id)?.sendTopicEvent(topic, position, frame, "control");
-  }
-
   function accept(topic: string, payload: unknown, logged: LoggedPosition): void {
     const { seq, epoch, exclude } = logged;
     const verdict = sequences.adopt(topic, seq, epoch);
     if (verdict === "duplicate") return;
-    if (verdict !== "next") resync(topic, { seq: seq - 1, epoch });
+    if (verdict !== "next") resyncTopic(targets, topic, { seq: seq - 1, epoch });
     const encoded = encodeMessage({ type: "data", topic, payload, seq });
     void deliverToTopic(targets, topic, { seq, epoch }, encoded, exclude);
   }
@@ -74,7 +68,7 @@ export function createLogFollower(
       for (const event of events) accept(topic, event.payload, event);
     } else {
       sequences.adopt(topic, upTo, from.epoch);
-      resync(topic, { seq: upTo, epoch: from.epoch });
+      resyncTopic(targets, topic, { seq: upTo, epoch: from.epoch });
     }
     for (const { payload, logged } of waiting) deliver(topic, payload, logged);
   }
@@ -105,7 +99,7 @@ export function createLogFollower(
     const known = sequences.position(topic);
     if (!position || position.epoch !== known.epoch) {
       if (position) sequences.adopt(topic, position.seq, position.epoch);
-      resync(topic, position ?? known);
+      resyncTopic(targets, topic, position ?? known);
     } else if (position.seq > known.seq) {
       filling.set(topic, []);
       await fill(topic, known, position.seq);

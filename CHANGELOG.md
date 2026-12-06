@@ -1,3 +1,26 @@
+## [0.12.0](https://github.com/NoveraX/courier/compare/v0.11.0...v0.12.0) (2026-12-06)
+
+### ⚠ BREAKING CHANGES
+
+* **react:** @noverax/courier-react no longer exports
+useSubscription, useComputedQuery, useChannel, useConnectionStatus and
+their types, and a query caller's groups no longer have
+useSubscription, useComputedQuery and useChannel: import the hooks from
+@noverax/courier-react/realtime and hand them the group, as
+useSubscription(q.prices, "ticks") for
+q.prices.useSubscription("ticks").
+
+### Features
+
+* **react,docs:** ✨ refetch a computed query as its stream reconnects ([a665454](https://github.com/NoveraX/courier/commit/a6654548f0c27cd07f173f317b817a0ee271a37a))
+* **react:** ✨ take the realtime hooks from their own entry ([c15be66](https://github.com/NoveraX/courier/commit/c15be66710023928fae4e17e51ba4ae1ca08142a))
+
+### Bug Fixes
+
+* **core,docs:** 🐛 resume nothing when told resync while opening ([63dbb71](https://github.com/NoveraX/courier/commit/63dbb7124ee11f450ca1d409bc303f193c057b90))
+* **core,docs:** 🐛 start a subscription over once it is told resync ([e9b9bbd](https://github.com/NoveraX/courier/commit/e9b9bbd4cc65bb9e3185fcf7d8dab013545c3fc3))
+* **deps:** 🐛 ask for ws 8.23.0 or later to serve WebSockets ([b5e67be](https://github.com/NoveraX/courier/commit/b5e67be88dd32f441eee1c392f8c758d41e6c6c1))
+
 ## [0.11.0](https://github.com/NoveraX/courier/compare/v0.10.0...v0.11.0) (2026-12-05)
 
 This release makes a connection one user's and gives each user a topic of their own. A channel's `.topic()` reads the connection a subscriber subscribes on, and a topic keyed by `connection.identity` — a key of the user the server admitted, never of anything the client sends — has each of the user's connections on it, on every replica, and no one else's, whatever topic a client asks for. The key is an HMAC of who the user is, so the user's id is in no topic, nor in the pub/sub adapter's channels, the topic log's keys, Studio or the server's log. `connections.topicOf()` names a user's topic anywhere on the server, for a job or a webhook to send to with `broadcastToTopic`, numbered and kept as any topic's events are. Credentials renewed on a connection for another user now make a new connection, whose channels subscribe again as that user. `npx @noverax/courier-cli@latest upgrade` moves every `@noverax` package to 0.11.0 at once; read the breaking change below first.

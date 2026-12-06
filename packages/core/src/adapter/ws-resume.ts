@@ -34,6 +34,8 @@ export interface ResumeGate {
  * @param position - The position the frame brings the count to
  * @param encoded - The frame
  * @param kind - `control` for a `resync`, which a slow reader is sent all the same
+ * @returns Whether it reaches the subscription: sent, or held until what it
+ *   missed is sent — not one the resumption sends, or one before what it owes
  * @example
  * ```ts
  * sendTopicFrame(ctx, topic, { seq: 42, epoch: "k2m9x" }, frame);
@@ -45,22 +47,23 @@ export function sendTopicFrame(
   position: TopicPosition,
   encoded: string,
   kind: FrameKind = "event",
-): void {
+): boolean {
   const gate = ctx.resuming.size === 0 ? undefined : ctx.resuming.get(topic);
   if (!gate) {
     ctx.sendEncoded(encoded, kind, topic);
-    return;
+    return true;
   }
   const { upTo } = gate;
-  if (!upTo || (position.epoch === upTo.epoch && position.seq <= upTo.seq)) return;
+  if (!upTo || (position.epoch === upTo.epoch && position.seq <= upTo.seq)) return false;
   if (gate.held.length < WS_SERVER_LIMITS.RESUME_HELD_FRAMES) {
     gate.held.push([encoded, kind]);
-    return;
+    return true;
   }
   gate.overflowed = true;
   ctx.resuming.delete(topic);
   for (const [frame, held] of gate.held.splice(0)) ctx.sendEncoded(frame, held, topic);
   ctx.sendEncoded(encoded, kind, topic);
+  return true;
 }
 
 /**

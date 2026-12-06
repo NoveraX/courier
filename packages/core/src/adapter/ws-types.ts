@@ -354,8 +354,9 @@ export interface WSSubscriptionEntry {
    * frame of it was dropped for a slow reader. A channel leaves and joins
    * again on handlers made anew and a push runs its generator again, each
    * with `recovered` false; a relay subscribes upstream again. What it sends
-   * as it starts follows the `resync`. One that has not begun is left to
-   * begin: what it begins with is read after.
+   * as it starts follows the `resync`. One that has not begun begins after,
+   * as one that resumed nothing: its handler reads `recovered` false, and it
+   * answers `recovered: false`.
    */
   restart?: (() => void) | undefined;
 }
@@ -375,6 +376,12 @@ export interface SubscriptionOpening {
    * replicas' pub/sub adapter has taken its topic; whether it sent all of it
    */
   readonly resume?: (() => boolean | Promise<boolean>) | undefined;
+  /**
+   * Tells it that its client was told `resync` before its handler began:
+   * what it missed may never have reached it, so it resumed nothing, and
+   * `resume` says so from then on
+   */
+  readonly resynced?: (() => void) | undefined;
 }
 
 /** Server-side WS handler returned by createWSHandler */

@@ -136,10 +136,12 @@ async function openSubscription(
      it. An event a slow reader lost while the subscription opened may be one of those, or a live
      one sent before `subscribed`, whose position counts it as heard. A position is a count of the
      topic it was counted on: one sent for another — a topic the server names otherwise now, as
-     another user's — resumes nothing, and the client is told so. */
+     another user's — resumes nothing, and the client is told so. A `resync` it was told before
+     its handler began says some never reached it, as the client reads it. */
   let recovered = false;
+  let resynced = false;
   const dropped = ctx.dropped;
-  const reached = () => ctx.dropped === dropped;
+  const reached = () => ctx.dropped === dropped && !resynced;
   const since = subscribedTopic === topic ? msg.since : undefined;
   const resume = async (): Promise<boolean> => {
     recovered = (await resumeSubscription(ctx, subscribedTopic, since)) && reached();
@@ -157,6 +159,9 @@ async function openSubscription(
     authorized,
     record,
     resume,
+    resynced: () => {
+      resynced = true;
+    },
   };
   try {
     if (!resolved.served) {

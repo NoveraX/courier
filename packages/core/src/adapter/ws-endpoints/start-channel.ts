@@ -26,10 +26,13 @@ const log = createLogger("WS");
  * dropped for a slow reader — the subscription leaves and joins again: the
  * join's `ctx.signal` fires and its `onLeave` runs, then `onJoin` runs on
  * handlers the channel's implementation makes anew, with `ctx.recovered`
- * false, so what it sends follows the client's `resync`. One told so while
- * its first `onJoin` runs joins again once that has settled; told so
- * again while it joins again, once more after, however many times. A
- * message the client sends meanwhile waits for the join that follows.
+ * false, so what it sends follows the client's `resync`. One told so
+ * before it joins — while what it missed is read — joins after, as one
+ * that resumed nothing: `ctx.recovered` false, and its client answered
+ * `recovered: false`. One told so while its first `onJoin` runs joins
+ * again once that has settled; told so again while it joins again, once
+ * more after, however many times. A message the client sends meanwhile
+ * waits for the join that follows.
  *
  * Error handling:
  * - Factory init throws → rethrown, no subscription registered
@@ -61,7 +64,7 @@ export async function startChannel(
   variables: unknown,
   opening: SubscriptionOpening = {},
 ): Promise<boolean> {
-  const { subscribeId, authorized, record, resume = () => false } = opening;
+  const { subscribeId, authorized, record, resume = () => false, resynced } = opening;
   /* Fires once the subscription is over: left, made again, its connection closed, or closed. */
   const over = new AbortController();
   let recovered = false;
@@ -147,7 +150,13 @@ export async function startChannel(
       return current.joined;
     },
     restart: () => {
-      if (over.signal.aborted || !current.joined) return;
+      if (over.signal.aborted) return;
+      /* Not joined yet, it joins after the `resync`, as one that resumed nothing. */
+      if (!current.joined) {
+        recovered = false;
+        resynced?.();
+        return;
+      }
       asked = true;
       if (opened && rejoining === undefined) rejoinWhileAsked();
     },

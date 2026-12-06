@@ -90,7 +90,10 @@ function audienceOf(count: number) {
       connectedAt: 0,
       sendRaw: () => undefined,
       sendEncoded: () => undefined,
-      sendTopicEvent: (_topic, _position, encoded) => sent.push(JSON.parse(encoded)),
+      sendTopicEvent: (_topic, _position, encoded) => {
+        sent.push(JSON.parse(encoded));
+        return true;
+      },
       close: () => undefined,
       requireAuth: () => () => undefined,
       evict: () => undefined,

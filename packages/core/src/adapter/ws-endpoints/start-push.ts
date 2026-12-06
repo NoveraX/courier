@@ -31,7 +31,9 @@ interface Run {
  * dropped for a slow reader — the subscription closes its generator, whose
  * `ctx.signal` fires, and runs the endpoint's generator again with
  * `ctx.recovered` false: what it yields first, a snapshot, follows the
- * client's `resync`.
+ * client's `resync`. One told so before its generator runs — while what it
+ * missed is read — runs it after, as one that resumed nothing:
+ * `ctx.recovered` false, and its client answered `recovered: false`.
  *
  * @param ctx - Per-connection socket context
  * @param topic - Qualified topic string (e.g. 'api.chat.feed#{"room":"a"}')
@@ -50,7 +52,14 @@ export async function startPush(
   variables: unknown,
   opening: SubscriptionOpening = {},
 ): Promise<boolean> {
-  const { subscribeId, responseSchema, authorized, record, resume = () => false } = opening;
+  const {
+    subscribeId,
+    responseSchema,
+    authorized,
+    record,
+    resume = () => false,
+    resynced,
+  } = opening;
   const baseTopic = unqualifyTopic(topic).baseTopic;
   /* Fires once the subscription is over: left, made again, its connection closed, or finished. */
   const over = new AbortController();
@@ -139,7 +148,13 @@ export async function startPush(
       return begun;
     },
     restart: () => {
-      if (!begun || over.signal.aborted) return;
+      if (over.signal.aborted) return;
+      /* Not begun yet, it begins after the `resync`, as one that resumed nothing. */
+      if (!begun) {
+        recovered = false;
+        resynced?.();
+        return;
+      }
       current.ended.abort();
       let next: Run;
       try {

@@ -15,17 +15,13 @@ import { WS_SERVER_LIMITS } from "../src/adapter/ws-server-limits";
 import type { WSHandler } from "../src/adapter/ws-types";
 import { courier } from "../src/define/courier";
 import type { Sources } from "../src/define/types";
-import type {
-  AdapterState,
-  LoggedPosition,
-  PubSubAdapter,
-  TopicLog,
-} from "../src/realtime/adapters";
+import type { AdapterState, LoggedPosition, PubSubAdapter } from "../src/realtime/adapters";
 import { createMemoryBus } from "../src/realtime/memory-bus";
 import { qualifyTopic } from "../src/realtime/ws/topic-key";
 import type { WSMessage } from "../src/realtime/ws/ws-protocol";
 import { _resetSourcesForTests, registerSources } from "../src/server/sources";
 import { authFrame, createFakeSocket, type FakeSocket } from "./helpers/fake-socket";
+import { hearing, slowReads } from "./helpers/log-adapters";
 
 const joined: boolean[] = [];
 const { channel } = courier();
@@ -101,45 +97,8 @@ async function publish(handler: WSHandler, ...texts: string[]): Promise<void> {
   for (const text of texts) await handler.connections.broadcastToTopic(ROOM, text);
 }
 
-/** A replica's adapter whose subscriber hears what `hear` lets through, as one whose connection dropped would. */
-function hearing(
-  pubsub: PubSubAdapter,
-  hear: (logged: LoggedPosition) => LoggedPosition | undefined,
-): PubSubAdapter {
-  return {
-    ...pubsub,
-    subscribe: (topic, handler) =>
-      pubsub.subscribe(topic, (message, logged) => {
-        const heard = logged && hear(logged);
-        if (!logged || heard) handler(message, heard);
-      }),
-  };
-}
-
 const losing = (pubsub: PubSubAdapter, lost: readonly number[]) =>
   hearing(pubsub, (logged) => (lost.includes(logged.seq) ? undefined : logged));
-
-/** A replica's adapter whose log's reads wait for `release`, counting them. */
-function slowReads(pubsub: PubSubAdapter) {
-  const log = pubsub.log as TopicLog;
-  let release = (): void => undefined;
-  const released = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const reads = { count: 0 };
-  const adapter: PubSubAdapter = {
-    ...pubsub,
-    log: {
-      ...log,
-      read: async (topic, from, upTo) => {
-        reads.count++;
-        await released;
-        return log.read(topic, from, upTo);
-      },
-    },
-  };
-  return { adapter, reads, release: () => release() };
-}
 
 describe("a topic's events on replicas that share a log", () => {
   it("are numbered once, the same on every replica, the sender's too, and sent in order", async () => {

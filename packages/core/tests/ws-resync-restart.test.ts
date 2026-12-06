@@ -5,7 +5,9 @@
  * starts — a snapshot — follows the `resync`. The pub/sub adapter coming
  * back from an outage tells every subscription so; a client that read too
  * slowly, once it has caught up, is told so of each subscription an event
- * of was dropped while it ran.
+ * of was dropped while it ran. One told so before it begins — while what
+ * it missed is read from the log — begins after, as one that resumed
+ * nothing, and its client is answered so.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -13,14 +15,20 @@ import { createWSHandler } from "../src/adapter/handle-ws";
 import type { WSHandler, WSHandlerConfig } from "../src/adapter/ws-types";
 import { courier } from "../src/define/courier";
 import type { Sources } from "../src/define/types";
-import type { AdapterState, PubSubAdapter } from "../src/realtime/adapters";
+import type {
+  AdapterState,
+  LoggedPosition,
+  PubSubAdapter,
+  TopicLog,
+} from "../src/realtime/adapters";
 import { ForbiddenError } from "../src/realtime/errors";
-import { createMemoryBus } from "../src/realtime/memory-bus";
+import { createMemoryBus, type MemoryBus } from "../src/realtime/memory-bus";
 import type { WSContext } from "../src/realtime/types";
 import { qualifyTopic } from "../src/realtime/ws/topic-key";
 import type { WSMessage } from "../src/realtime/ws/ws-protocol";
 import { _resetSourcesForTests, registerSources } from "../src/server/sources";
 import { authFrame, createFakeSocket, type FakeSocket } from "./helpers/fake-socket";
+import { hearing, slowReads } from "./helpers/log-adapters";
 
 const LIMIT = 1_000;
 const OVER = 10 * LIMIT;
@@ -148,11 +156,14 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-/** A pub/sub adapter that goes away and comes back as `outage()` says, its log none. */
-function flakyAdapter(): { pubsub: PubSubAdapter; outage: () => void } {
+/** A pub/sub adapter that goes away and comes back as `outage()` says: `of`, or one keeping no log. */
+function flakyAdapter(of: PubSubAdapter = createMemoryBus().replica("replica")): {
+  pubsub: PubSubAdapter;
+  outage: () => void;
+} {
   const listeners = new Set<(state: AdapterState) => void>();
   const pubsub: PubSubAdapter = {
-    ...createMemoryBus().replica("replica"),
+    ...of,
     onStateChange: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -452,5 +463,91 @@ describe("a client that read too slowly, once it has caught up", () => {
     await expect.poll(() => payloadsOf(slow)).toEqual(["snapshot 2", "v1"]);
     expect(framesOf(slow, FEED)).not.toContain("resync");
     expect(runs).toHaveLength(2);
+  });
+});
+
+describe("a subscription told resync while what it missed is read from the log", () => {
+  /** Replica a of `bus`, where three events of `topic` were published since a client subscribed. */
+  async function threePublished(bus: MemoryBus, topic: string) {
+    const a = serve({ pubsub: bus.replica("a") });
+    const first = await open(a);
+    subscribe(first, topic, "s1");
+    const { epoch } = await confirmation(first, "s1");
+    for (const text of ["one", "two", "three"]) await a.connections.broadcastToTopic(topic, text);
+    return { a, epoch };
+  }
+
+  /**
+   * Subscribe on replica b from the first of three events published on
+   * replica a, and while b reads the other two from the log, publish a
+   * fourth, which b hears as the first of a sequence the log began anew —
+   * as after it lost its events — so the subscription is told `resync`.
+   */
+  async function toldWhileRead(topic: string): Promise<{ again: FakeSocket; answer: WSMessage }> {
+    const bus = createMemoryBus({ log: {} });
+    const { a, epoch } = await threePublished(bus, topic);
+    const renewals: LoggedPosition[] = [];
+    const renewed = (logged: LoggedPosition): LoggedPosition => {
+      const heard = { seq: logged.seq - 3, epoch: "renewed" };
+      renewals.push(heard);
+      return heard;
+    };
+    const slow = slowReads(hearing(bus.replica("b"), renewed));
+    const again = await open(serve({ pubsub: slow.adapter }));
+
+    subscribe(again, topic, "s2", { seq: 1, epoch });
+    await expect.poll(() => slow.reads.count).toBe(1);
+    await a.connections.broadcastToTopic(topic, "four");
+    await expect.poll(() => renewals).toHaveLength(1);
+    slow.release();
+
+    return { again, answer: await confirmation(again, "s2") };
+  }
+
+  it("runs its push's generator after it, as one that resumed nothing, and answers so", async () => {
+    const { again, answer } = await toldWhileRead(FEED);
+
+    expect(answer).toMatchObject({ seq: 1, epoch: "renewed", recovered: false });
+    expect(runs.map((run) => run.recovered)).toEqual([false, false]);
+    expect(framesOf(again, FEED).slice(0, 4)).toEqual(["two", "three", "resync", "four"]);
+    await expect.poll(() => sinceResync(again, FEED)).toContain("snapshot 2");
+  });
+
+  it("joins its channel after it, as one that resumed nothing, and answers so", async () => {
+    const { again, answer } = await toldWhileRead(ROOM);
+
+    expect(answer).toMatchObject({ seq: 1, epoch: "renewed", recovered: false });
+    expect(joins.map((join) => join.recovered)).toEqual([false, false]);
+    expect(framesOf(again, ROOM).slice(0, 4)).toEqual(["two", "three", "resync", "four"]);
+    expect(sinceResync(again, ROOM)).toContain("snapshot 2");
+  });
+
+  it("is told nothing of a resync of what it is sent, and joins as one that resumed it", async () => {
+    const bus = createMemoryBus({ log: {} });
+    const { epoch } = await threePublished(bus, ROOM);
+    const replica = bus.replica("b");
+    const log = replica.log as TopicLog;
+    let asked = 0;
+    /* The log tells where the topic stands as b first follows it, and not as b catches up. */
+    const position: TopicLog["position"] = (topic) =>
+      ++asked === 1 ? log.position(topic) : Promise.reject(new Error("Log unreachable"));
+    const { pubsub, outage } = flakyAdapter({ ...replica, log: { ...log, position } });
+    const slow = slowReads(pubsub);
+    const b = serve({ pubsub: slow.adapter });
+    const steady = await open(b);
+    subscribe(steady, ROOM, "s2");
+    await confirmation(steady, "s2");
+    const again = await open(b);
+
+    subscribe(again, ROOM, "s3", { seq: 1, epoch });
+    await expect.poll(() => slow.reads.count).toBe(1);
+    outage();
+    await expect.poll(() => payloadsOf(steady)).toEqual(["snapshot 2", "snapshot 3"]);
+    slow.release();
+
+    expect(await confirmation(again, "s3")).toMatchObject({ seq: 3, epoch, recovered: true });
+    expect(framesOf(again, ROOM)).toEqual(["two", "three", "snapshot 4", "subscribed"]);
+    expect(framesOf(steady, ROOM)).toContain("resync");
+    expect(joins.map((join) => join.recovered)).toEqual([false, false, false, true]);
   });
 });

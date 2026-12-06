@@ -142,13 +142,15 @@ export interface RegistryEntry {
    * `control`, a `resync` — with the position it brings the count to: while
    * the connection's subscription to the topic resumes from a log, one the
    * resumption sends itself is dropped, and the others are held until it has
+   * sent what the subscription missed
+   * @returns Whether it reaches the subscription: false for one dropped so
    */
   sendTopicEvent: (
     topic: string,
     position: TopicPosition,
     encoded: string,
     kind?: FrameKind,
-  ) => void;
+  ) => boolean;
   /** Close the connection as the application asked, with an application's code */
   close: (code: number, reason: string) => void;
   /**

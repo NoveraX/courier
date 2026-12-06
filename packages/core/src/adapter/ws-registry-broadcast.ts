@@ -173,8 +173,8 @@ export function resyncEvery(targets: BroadcastTargets): void {
  * events before it never reached it — and run it anew: its channel leaves
  * and joins again, its generator runs again, its relay subscribes upstream
  * again, and what that sends as it starts, a snapshot, follows the
- * `resync`. A subscription still opening is left to begin, as it reads
- * what stands after.
+ * `resync`. One still opening begins after it, as one that resumed nothing;
+ * one whose resumption sends what the `resync` is about is told nothing.
  *
  * @param targets - The connections and their subscriptions
  * @param topic - The qualified topic
@@ -191,8 +191,8 @@ export function resyncTopic(
 ): void {
   const frame = resyncFrame(topic, position);
   for (const id of [...(targets.topicManager?.subscribers(topic) ?? [])]) {
-    targets.entries.get(id)?.sendTopicEvent(topic, position, frame, "control");
-    targets.topicManager?.get(id, topic)?.restart?.();
+    const told = targets.entries.get(id)?.sendTopicEvent(topic, position, frame, "control");
+    if (told) targets.topicManager?.get(id, topic)?.restart?.();
   }
 }
 

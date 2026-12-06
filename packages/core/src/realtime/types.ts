@@ -129,9 +129,11 @@ export interface WSContext<TVariables = unknown> {
   readonly signal: AbortSignal;
   /**
    * Whether the subscription resumed from where its client was: every
-   * event it missed, kept in the handler's `history`, was sent it before
-   * this handler ran, so a snapshot of the state is not needed again. A
-   * join, or a run, that starts it over on a `resync` reads false.
+   * event it missed, kept in the handler's `history` or the pub/sub
+   * adapter's log, was sent it before this handler ran, so a snapshot of
+   * the state is not needed again. A join, or a run, that starts it over on
+   * a `resync` reads false, as does the first of one told `resync` as it
+   * opens.
    */
   readonly recovered: boolean;
 }

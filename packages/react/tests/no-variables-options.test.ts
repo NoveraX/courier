@@ -3,6 +3,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { createQueryCaller } from "../src/create-query-caller";
+import { useChannel, useSubscription } from "../src/realtime";
 
 const UserSchema = z.object({ id: z.string() });
 const EventSchema = z.object({ n: z.number() });
@@ -45,8 +46,8 @@ describe("options for an endpoint that takes no variables", () => {
         getNextPageParam: () => undefined,
       });
       void q.users.prefetchQuery(queryClient, "getAll", { staleTime: 1000 });
-      q.users.useSubscription("feed", { enabled: false });
-      q.users.useChannel("room", { enabled: false });
+      useSubscription(q.users, "feed", { enabled: false });
+      useChannel(q.users, "room", { enabled: false });
       q.users.useMutation("purge", { invalidate: [] });
     }
 

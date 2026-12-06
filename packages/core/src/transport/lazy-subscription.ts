@@ -33,8 +33,10 @@ type Lazy = Subscription<unknown> & { send?: WSChannel<unknown, unknown>["send"]
  * once. One closed before then is never opened.
  *
  * A client that cannot be loaded ends it with a `ConnectionError` that
- * says so; what opening it throws ends it as it was thrown. It ends once,
- * on its close or on such a failure, whichever comes first.
+ * says so, what the load threw its `cause`; what opening it throws ends it
+ * as it was thrown, and its `error` event, which tells a `RealtimeError`,
+ * tells any other as the `cause` of a `ConnectionError`. It ends once, on
+ * its close or on such a failure, whichever comes first.
  *
  * @param loading - The client, loading
  * @param open - Opens the subscription with the client, once it has loaded
@@ -100,7 +102,14 @@ function lazyOf<TClient>(
   const fail = (error: unknown): void => {
     if (closed) return;
     failure = isError(error) ? error : new ConnectionError(String(error));
-    end(failure instanceof RealtimeError ? failure : new ConnectionError(failure.message));
+    /* Told as a RealtimeError: a refusal of the loaded client that is not one — the
+       ConfigurationError of a path that cannot be resolved, say — is the cause of the
+       ConnectionError it is told as, its code kept. */
+    end(
+      failure instanceof RealtimeError
+        ? failure
+        : new ConnectionError(failure.message, undefined, { cause: failure }),
+    );
   };
   const loaded = loading.then(
     (client) => {
@@ -117,7 +126,15 @@ function lazyOf<TClient>(
       if (real.status !== "connecting") tell("status", real.status);
     },
     (error: unknown) =>
-      fail(new ConnectionError(`The realtime client could not be loaded: ${String(error)}`)),
+      fail(
+        new ConnectionError(
+          `The realtime client could not be loaded: ${String(error)}`,
+          undefined,
+          {
+            cause: error,
+          },
+        ),
+      ),
   );
   const subscription: Lazy = {
     on(event, listener) {

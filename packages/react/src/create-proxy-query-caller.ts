@@ -5,14 +5,12 @@ import {
   createClientRoot,
   createProxyHTTPExecutor,
   proxyDefaultsOf,
-  proxyStreamingFactories,
+  proxyStreamLoads,
   shapeOfRoutes,
 } from "@noverax/courier/internal-client";
 
 import { createGroupHooks } from "./group-hooks";
 import { groupNodes } from "./group-nodes";
-import type { ChannelFn } from "./hooks/use-channel";
-import type { SubscribeFn } from "./hooks/use-subscription";
 import type { QueryCallerClient } from "./types";
 
 /**
@@ -40,9 +38,10 @@ import type { QueryCallerClient } from "./types";
  * const { data: user } = q.users.useQuery("getById", { variables: { id: 1 } });
  * const create = q.users.useMutation("create");
  *
- * // A stream's events, and a group's hooks taken apart:
- * const { data: event, status } = q.notifications.useSubscription("feed");
+ * // A group's hooks taken apart, and a stream's events through
+ * // `useSubscription` from `@noverax/courier-react/realtime`:
  * const { useQuery } = q.users;
+ * const { data: event, status } = useSubscription(q.notifications, "feed");
  *
  * // A server render's prefetch:
  * await q.users.prefetchQuery(queryClient, "getAll");
@@ -63,12 +62,14 @@ export function createProxyQueryCaller(
   assertRoutes(routes, "createProxyQueryCaller");
   const { source } = routes;
   const httpExecutor = createProxyHTTPExecutor(source, proxyDefaultsOf(routes, options));
-  /* Their client code is loaded on the first subscription or channel, so an
-     application that opens none does not carry it. A missing `proxyPath.ws`
-     is reported on the first `useChannel`. A socket carries the client's
-     headers in its first frame, which the proxy reads as its handshake's: a
-     browser WebSocket cannot send headers on its upgrade. */
-  const streaming = proxyStreamingFactories(source, {
+  /* How its streams and channels are loaded: the realtime hooks, imported
+     from `@noverax/courier-react/realtime`, open them, and load their client
+     code with the first one; a page that opens none carries neither. A
+     missing `proxyPath.ws` is reported on the first `useChannel`. A socket
+     carries the client's headers in its first frame, which the proxy reads
+     as its handshake's: a browser WebSocket cannot send headers on its
+     upgrade. */
+  const streams = proxyStreamLoads(source, {
     sse: {
       proxyPath: options.proxyPath,
       headers: options.headers,
@@ -77,20 +78,11 @@ export function createProxyQueryCaller(
     ws: { proxyPath: options.proxyPath, ws: options.ws, headers: options.headers },
   });
 
-  const subscribeFn: SubscribeFn = (group, method, variables) =>
-    streaming.sse(group, method, variables, {});
-
-  const channelFn: ChannelFn = (group, method, variables) =>
-    streaming.wsChannel(group, method, variables, {});
-
   /* A group named like a hook the runtime reads, such as `then`, is reached
      as the routes name it. */
   const shape = shapeOfRoutes(routes);
   return createClientRoot(
     shape,
-    groupNodes(
-      (group) => createGroupHooks(source, group, httpExecutor, subscribeFn, channelFn),
-      shape,
-    ),
+    groupNodes((group) => createGroupHooks(source, group, httpExecutor, streams), shape),
   );
 }

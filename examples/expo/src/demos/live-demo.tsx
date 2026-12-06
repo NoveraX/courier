@@ -1,3 +1,4 @@
+import { useChannel, useSubscription } from "@noverax/courier-react/realtime";
 import type { ReactNode } from "react";
 import { Button } from "react-native";
 
@@ -10,8 +11,8 @@ const stateOfLive = (status: string, error: unknown, got: boolean): CardState =>
 
 /** A stream of server-sent events, and a WebSocket channel that answers what it is sent. */
 export function LiveDemo(): ReactNode {
-  const ticks = q.live.useSubscription("ticks");
-  const chat = q.live.useChannel("chat");
+  const ticks = useSubscription(q.live, "ticks");
+  const chat = useChannel(q.live, "chat");
   return (
     <>
       <Card

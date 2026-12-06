@@ -39,12 +39,24 @@
   "main": "./lib/index.js",
   "module": "./lib/index.js",
   "types": "./lib/index.d.ts",
+  "typesVersions": {
+    "*": {
+      "realtime": [
+        "./lib/realtime/index.d.ts"
+      ]
+    }
+  },
   "exports": {
     "./package.json": "./package.json",
     ".": {
       "types": "./lib/index.d.ts",
       "import": "./lib/index.js",
       "default": "./lib/index.js"
+    },
+    "./realtime": {
+      "types": "./lib/realtime/index.d.ts",
+      "import": "./lib/realtime/index.js",
+      "default": "./lib/realtime/index.js"
     }
   },
   "files": [

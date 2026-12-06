@@ -8,11 +8,6 @@ import {
 } from "@tanstack/react-query";
 
 import type { GroupCall, HookOptions } from "./group-call";
-import {
-  type UseComputedQueryOptions,
-  useComputedQuery as useComputedQueryHook,
-} from "./hooks/use-computed-query";
-import type { SubscribeFn } from "./hooks/use-subscription";
 import { buildInfiniteQueryKey, buildQueryKey } from "./query-key";
 import { retryUnlessCancelled } from "./retry-unless-cancelled";
 import type { UntypedGroupHooks } from "./untyped-group-hooks";
@@ -35,7 +30,7 @@ interface InfiniteHookOptions extends Record<string, unknown> {
 /** The hooks of a group that read an endpoint and keep its answer cached. */
 export type QueryHooks = Pick<
   UntypedGroupHooks,
-  "useQuery" | "useSuspenseQuery" | "useInfiniteQuery" | "prefetchQuery" | "useComputedQuery"
+  "useQuery" | "useSuspenseQuery" | "useInfiniteQuery" | "prefetchQuery"
 >;
 
 /**
@@ -44,17 +39,11 @@ export type QueryHooks = Pick<
  * @param source - Source name that starts every key
  * @param groupName - API group the hooks belong to
  * @param call - The group's HTTP calls
- * @param subscribeFn - Opens the stream `useComputedQuery` merges in
- * @returns `useQuery`, `useSuspenseQuery`, `useInfiniteQuery`, `prefetchQuery` and `useComputedQuery`
+ * @returns `useQuery`, `useSuspenseQuery`, `useInfiniteQuery` and `prefetchQuery`
  * @example
- * const hooks = createQueryHooks("api", "users", createGroupCall("users", exec), subscribeFn);
+ * const hooks = createQueryHooks("api", "users", createGroupCall("users", exec));
  */
-export function createQueryHooks(
-  source: string,
-  groupName: string,
-  call: GroupCall,
-  subscribeFn: SubscribeFn,
-): QueryHooks {
+export function createQueryHooks(source: string, groupName: string, call: GroupCall): QueryHooks {
   const keyOf = (method: string, variables: unknown) =>
     buildQueryKey(source, groupName, method, variables);
   /* What `useQuery` and `useSuspenseQuery` alike ask React Query for: the
@@ -123,16 +112,6 @@ export function createQueryHooks(
         ...(typeof staleTime === "number" && { staleTime }),
         retry: retryUnlessCancelled(queryClient, queryKey, undefined, requestOptions?.signal),
       });
-    },
-
-    useComputedQuery(method: string, options: UseComputedQueryOptions<unknown, unknown>) {
-      return useComputedQueryHook(
-        (variables, signal) => call.fetch(method, variables, options.requestOptions, signal),
-        subscribeFn,
-        keyOf(method, options.variables),
-        groupName,
-        options,
-      );
     },
   } as QueryHooks;
 }

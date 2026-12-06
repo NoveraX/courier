@@ -1,3 +1,5 @@
+import type { GROUP_LINK, GroupLink } from "./group-link";
+
 /**
  * A group's hooks as they run: each takes the endpoint by name, with options
  * it does not check, and answers what TanStack Query answers.
@@ -9,8 +11,7 @@ export interface UntypedGroupHooks {
   useSuspenseQuery(method: string, options?: unknown): unknown;
   useInfiniteQuery(method: string, options: unknown): unknown;
   prefetchQuery(queryClient: unknown, method: string, options?: unknown): Promise<void>;
-  useComputedQuery(method: string, options: unknown): unknown;
   useMutation(method: string, options?: unknown): unknown;
-  useSubscription(method: string, options?: unknown): unknown;
-  useChannel(method: string, options?: unknown): unknown;
+  /** What the realtime hooks reach the group by */
+  readonly [GROUP_LINK]: GroupLink;
 }

@@ -8,6 +8,7 @@ export {
   type DirectSSEDefaults,
   type DirectWSDefaults,
 } from "./direct";
+export { directStreamLoads } from "./direct-stream-loads";
 export { directStreamingFactories } from "./direct-streaming";
 export {
   createProxyHTTPExecutor,
@@ -17,5 +18,13 @@ export {
   type ProxySSEDefaults,
   type ProxyWSDefaults,
 } from "./proxy";
+export { proxyStreamLoads } from "./proxy-stream-loads";
 export { proxyStreamingFactories } from "./proxy-streaming";
-export type { HTTPExecutor, SSEFactory, WSChannelFactory, WSPushFactory } from "./types";
+export type {
+  HTTPExecutor,
+  SSEFactory,
+  StreamLoads,
+  StreamPrepare,
+  WSChannelFactory,
+  WSPushFactory,
+} from "./types";

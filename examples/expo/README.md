@@ -32,7 +32,8 @@ definition — [`src/api.ts`](src/api.ts) — in every way Courier offers:
 - a file written on the device, uploaded with its progress
   ([`src/demos/upload-demo.tsx`](src/demos/upload-demo.tsx));
 - server-sent events with `useSubscription`, and a chat channel over a
-  WebSocket with `useChannel` ([`src/demos/live-demo.tsx`](src/demos/live-demo.tsx));
+  WebSocket with `useChannel`, both from `@noverax/courier-react/realtime`
+  ([`src/demos/live-demo.tsx`](src/demos/live-demo.tsx));
 - a slow call cancelled by hand ([`src/demos/cancel-demo.tsx`](src/demos/cancel-demo.tsx)).
 
 Each card on the screen says whether its part worked, and what came back.

@@ -9,8 +9,8 @@ import { CourierError } from "../errors";
 
 /** Base error for all realtime transport errors */
 export class RealtimeError extends CourierError<number> {
-  constructor(code: number, message: string) {
-    super(message, { code });
+  constructor(code: number, message: string, options?: { readonly cause?: unknown }) {
+    super(message, { ...options, code });
     this.name = "RealtimeError";
   }
 }
@@ -20,10 +20,11 @@ export class ConnectionError extends RealtimeError {
   constructor(
     message: string,
     readonly statusCode?: number,
+    options?: { readonly cause?: unknown },
   ) {
     /* 1006: the socket closed with no close frame (RFC 6455). A number here,
        as a page's first chunk carries this module and not the protocol's table. */
-    super(statusCode ?? 1006, message);
+    super(statusCode ?? 1006, message, options);
     this.name = "ConnectionError";
   }
 }

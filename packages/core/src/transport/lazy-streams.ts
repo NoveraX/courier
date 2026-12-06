@@ -1,21 +1,8 @@
 import { lazyChannel, lazySubscription } from "./lazy-subscription";
-import type { SSEFactory, WSChannelFactory } from "./types";
+import type { SSEFactory, StreamPrepare, WSChannelFactory } from "./types";
 
 /* The subscription and channel a lazy factory hands back, which a relay builds on too. */
 export { lazyChannel, lazySubscription };
-
-/**
- * What a call is refused for before anything is loaded or opened — an
- * endpoint this process serves, a path parameter left empty, an option the
- * call may not set — so it throws where the call is made, as it did before
- * the client was loaded lazily.
- */
-type Check = (
-  group: string,
-  method: string,
-  variables: unknown,
-  options: Readonly<Record<string, unknown>>,
-) => void;
 
 type Factory<TOpened> = (
   group: string,
@@ -34,15 +21,18 @@ type Factory<TOpened> = (
  * to the one that loaded.
  *
  * @param load - Loads the factory; called once, on the first subscription
- * @param check - Refuses a call at once, before anything loads
+ * @param prepare - Refuses a call at once, before anything loads, or gives the options it is opened with
  * @returns A factory with the loaded one's behaviour
  * @example
  * ```ts
  * const sse = lazySSEFactory(async () => (await import("./proxy/sse")).createProxySSEFactory("api"));
  * ```
  */
-export function lazySSEFactory(load: () => Promise<SSEFactory>, check?: Check): SSEFactory {
-  return lazyFactory(load, lazySubscription, check);
+export function lazySSEFactory(
+  load: () => Promise<SSEFactory>,
+  prepare?: StreamPrepare,
+): SSEFactory {
+  return lazyFactory(load, lazySubscription, prepare);
 }
 
 /**
@@ -50,7 +40,7 @@ export function lazySSEFactory(load: () => Promise<SSEFactory>, check?: Check): 
  * message sent while it loads waits, as it waits for a socket to open.
  *
  * @param load - Loads the factory; called once, on the first channel
- * @param check - Refuses a call at once, before anything loads
+ * @param prepare - Refuses a call at once, before anything loads, or gives the options it is opened with
  * @returns A factory with the loaded one's behaviour
  * @example
  * ```ts
@@ -59,9 +49,9 @@ export function lazySSEFactory(load: () => Promise<SSEFactory>, check?: Check): 
  */
 export function lazyWSChannelFactory(
   load: () => Promise<WSChannelFactory>,
-  check?: Check,
+  prepare?: StreamPrepare,
 ): WSChannelFactory {
-  return lazyFactory(load, lazyChannel, check);
+  return lazyFactory(load, lazyChannel, prepare);
 }
 
 /* The factory loaded once, on the first call; what it opens is handed back
@@ -72,12 +62,12 @@ function lazyFactory<TOpened>(
     loading: Promise<Factory<TOpened>>,
     open: (create: Factory<TOpened>) => TOpened,
   ) => TOpened,
-  check?: Check,
+  prepare?: StreamPrepare,
 ): Factory<TOpened> {
   let loading: Promise<Factory<TOpened>> | undefined;
   return (group, method, variables, options) => {
-    check?.(group, method, variables, options);
+    const opening = prepare ? prepare(group, method, variables, options) : options;
     loading ??= load();
-    return lazy(loading, (create) => create(group, method, variables, options));
+    return lazy(loading, (create) => create(group, method, variables, opening));
   };
 }

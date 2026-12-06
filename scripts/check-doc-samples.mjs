@@ -56,6 +56,7 @@ export const ENTRIES = [
   "@noverax/courier/fetch",
   "@noverax/courier/routes",
   "@noverax/courier",
+  "@noverax/courier-react/realtime",
   "@noverax/courier-react",
   "@noverax/courier-next/plugin",
   "@noverax/courier-next",

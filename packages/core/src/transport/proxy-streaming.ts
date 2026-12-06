@@ -5,6 +5,7 @@ import type { StreamingFactories } from "./compose-backend";
 import { lazySSEFactory, lazyWSChannelFactory } from "./lazy-streams";
 import type { ProxySSEDefaults } from "./proxy/sse";
 import type { ProxyWSDefaults } from "./proxy/ws";
+import type { StreamPrepare } from "./types";
 
 /**
  * The stream and channel factories of a proxy client. Their client code is
@@ -27,12 +28,7 @@ export function proxyStreamingFactories(
   defaults: { sse: ProxySSEDefaults; ws: ProxyWSDefaults },
 ): Required<StreamingFactories> {
   const { sse, ws } = defaults;
-  const streamRefused = (
-    group: string,
-    method: string,
-    variables: unknown,
-    options: Readonly<Record<string, unknown>>,
-  ): void => {
+  const stream: StreamPrepare = (group, method, variables, options) => {
     assertNoProxyTransport(options);
     buildProxySSEUrl(
       resolveProxyPath("sse", sse.proxyPath, sse.origin),
@@ -41,28 +37,25 @@ export function proxyStreamingFactories(
       method,
       variables,
     );
+    return options;
   };
-  const channelRefused = (
-    _group: string,
-    _method: string,
-    _variables: unknown,
-    options: Readonly<Record<string, unknown>>,
-  ): void => {
+  const channel: StreamPrepare = (_group, _method, _variables, options) => {
     assertNoProxyTransport(options);
     resolveProxyPath("ws", ws.proxyPath, ws.origin);
+    return options;
   };
   return {
     sse: lazySSEFactory(
       async () => (await import("./proxy/sse")).createProxySSEFactory(source, sse),
-      streamRefused,
+      stream,
     ),
     wsChannel: lazyWSChannelFactory(
       async () => (await import("./proxy/ws")).createProxyWSChannelFactory(source, ws),
-      channelRefused,
+      channel,
     ),
     wsPush: lazySSEFactory(
       async () => (await import("./proxy/ws")).createProxyWSPushFactory(source, ws),
-      channelRefused,
+      channel,
     ),
   };
 }

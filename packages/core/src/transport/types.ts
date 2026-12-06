@@ -59,3 +59,28 @@ export type WSPushFactory = (
   variables: unknown,
   options: Record<string, unknown>,
 ) => Subscription<unknown>;
+
+/**
+ * What a call is refused for before anything is loaded or opened — an
+ * endpoint this process serves, a path parameter left empty, an option the
+ * call may not set — so it throws where the call is made; or, for a call it
+ * lets through, the options its client opens it with.
+ */
+export type StreamPrepare = (
+  group: string,
+  method: string,
+  variables: unknown,
+  options: Record<string, unknown>,
+) => Record<string, unknown>;
+
+/**
+ * How a page loads the streams and channels it opens: each kind's client
+ * code with its first one, and with it what refuses or prepares a call, so a
+ * page that opens none carries none of it. A call is refused as it is opened,
+ * once that code has loaded, where a caller's own stream factories refuse it
+ * as it is made.
+ */
+export interface StreamLoads {
+  readonly sse: () => Promise<SSEFactory>;
+  readonly wsChannel: () => Promise<WSChannelFactory>;
+}

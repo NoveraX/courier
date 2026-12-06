@@ -5,7 +5,32 @@
  * package entry point.
  */
 
-import type { AnyEndpoint, EndpointKind, InferKind } from "@noverax/courier/define";
+import type {
+  AnyEndpoint,
+  EndpointKind,
+  InferKind,
+  InferResponse,
+  InferSend,
+  InferVariables,
+} from "@noverax/courier/define";
+
+/** What an endpoint answers, or never when the value is not one. */
+export type Res<T> = T extends AnyEndpoint ? InferResponse<T> : never;
+/** What an endpoint is called with, or never when the value is not one. */
+export type Vars<T> = T extends AnyEndpoint ? InferVariables<T> : never;
+/** What may be sent on an endpoint holding an open channel. */
+export type Sent<T> = T extends AnyEndpoint ? InferSend<T> : never;
+
+/**
+ * What a hook taking an endpoint's options is called with after the
+ * endpoint's name: options it may leave out when the endpoint's variables may
+ * be left out.
+ */
+export type OptionsArgs<TVariables, TOptions> = [TVariables] extends [undefined | NoArguments]
+  ? [options?: TOptions]
+  : {} extends TVariables
+    ? [options?: TOptions]
+    : [options: TOptions];
 
 /**
  * Resolve the `variables` field for hook option objects:

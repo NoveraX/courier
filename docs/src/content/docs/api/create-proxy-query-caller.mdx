@@ -1,4 +1,4 @@
-export const metadata = { title: "createProxyQueryCaller", description: "Creates a proxy-mode React Query client with dot-notation hooks for every endpoint group, routed through the server adapter.", mode: "proxy", updated: "2026-11-15" }
+export const metadata = { title: "createProxyQueryCaller", description: "Creates a proxy-mode React Query client with dot-notation hooks for every endpoint group, routed through the server adapter.", mode: "proxy", updated: "2026-12-06" }
 
 ## Import
 
@@ -41,6 +41,8 @@ type QueryGroupClient<G> = {
   prefetchQuery(queryClient, method, options?): Promise<void>
 }
 ```
+
+A group's streams and channels are opened by the hooks of `@noverax/courier-react/realtime`, which take the group first — `useChannel(q.chat, "room")` — so a page that opens none carries none of their code: see [Streams & Channels](/docs/react-query/realtime).
 
 `R` is what reaches the page through the proxy, `Proxied<T>` of what the endpoint gives, as on [`createProxyCaller`](/docs/api/create-proxy-caller#return-type).
 

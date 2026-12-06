@@ -7,7 +7,7 @@ import { hashKey, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 
 import { retryUnlessCancelled } from "../retry-unless-cancelled";
-import type { CourierComputedQueryOptions } from "../types";
+import type { CourierComputedQueryOptions } from "../types-options";
 import type { LiveOptions, LiveState, LiveTell } from "./live-types";
 import { readStream, toError } from "./read-stream";
 import { useLatest } from "./use-latest";
@@ -61,7 +61,7 @@ interface StreamOptions<TStreamData> extends LiveOptions<Error> {
  * @returns Standard UseQueryResult with live-updating data
  *
  * @example
- * q.users.useComputedQuery("getAll", {
+ * useComputedQuery(getAll, subscribeFn, ["api", "users", "getAll"], "users", {
  *   subscriptionMethod: "stream",
  *   mapper: (users, { data: user }) => [...(users ?? []).filter(({ id }) => id !== user.id), user],
  * })

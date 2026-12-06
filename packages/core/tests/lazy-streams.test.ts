@@ -126,16 +126,15 @@ describe("a stream opened while its client loads", () => {
     expect([create.mock.calls.length, events, sub.status]).toEqual([0, [], "disconnected"]);
   });
 
-  it("fails with a ConnectionError when the client cannot be loaded", async () => {
-    const sub = lazySSEFactory(() => Promise.reject(new Error("chunk missing")))(
-      "live",
-      "ticks",
-      undefined,
-      {},
-    );
+  it("fails with a ConnectionError when the client cannot be loaded, caused by what the load threw", async () => {
+    const missing = new Error("chunk missing");
+    const sub = lazySSEFactory(() => Promise.reject(missing))("live", "ticks", undefined, {});
 
-    await expect(sub[Symbol.asyncIterator]().next()).rejects.toBeInstanceOf(ConnectionError);
-    expect(sub.status).toBe("disconnected");
+    const failure = await sub[Symbol.asyncIterator]()
+      .next()
+      .catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(ConnectionError);
+    expect([(failure as Error).cause, sub.status]).toEqual([missing, "disconnected"]);
   });
 
   it("fails with what the loaded factory threw, not as a client that did not load", async () => {
@@ -237,6 +236,24 @@ describe("a channel opened while its client loads", () => {
 
     await expect.poll(() => errors).toEqual([expect.any(ConnectionError)]);
     expect([ch.status, ch.send("x")]).toEqual(["disconnected", false]);
+  });
+
+  it("tells its loaded client's refusal on its error event as the cause of a ConnectionError", async () => {
+    const refused = new ConfigurationError("WS_PATH_NOT_CONFIGURED", "no ws path");
+    const errors: RealtimeError[] = [];
+
+    const ch = lazyWSChannelFactory(async () => () => {
+      throw refused;
+    })("chat", "room", undefined, {});
+    ch.on("error", (error) => errors.push(error));
+
+    await expect.poll(() => errors.length).toBe(1);
+    expect(errors[0]).toBeInstanceOf(ConnectionError);
+    expect([errors[0]?.message, errors[0]?.cause, ch.status]).toEqual([
+      "no ws path",
+      refused,
+      "disconnected",
+    ]);
   });
 
   it("keeps what is sent within its bound, and refuses the rest with a warning", async () => {
@@ -404,3 +421,53 @@ function scriptedChannel() {
   };
   return { handle, sink };
 }
+
+describe("what a lazy factory opens with", () => {
+  it("opens the loaded stream with the options its prepare gives", async () => {
+    const create = vi.fn<SSEFactory>(() => scripted().handle);
+    const prepare = vi.fn(
+      (_group: string, _method: string, _variables: unknown, options: object) => ({
+        ...options,
+        url: "/sse/live/ticks",
+      }),
+    );
+
+    lazySSEFactory(async () => create, prepare)("live", "ticks", { n: 1 }, { headers: {} });
+
+    await vi.waitFor(() => expect(create).toHaveBeenCalledOnce());
+    expect(prepare).toHaveBeenCalledWith("live", "ticks", { n: 1 }, { headers: {} });
+    expect(create).toHaveBeenCalledWith(
+      "live",
+      "ticks",
+      { n: 1 },
+      { headers: {}, url: "/sse/live/ticks" },
+    );
+  });
+
+  it("throws what its prepare refuses where the call is made, and loads nothing", () => {
+    const load = vi.fn(async () => vi.fn<WSChannelFactory>());
+    const refused = new ConfigurationError("WS_PATH_NOT_CONFIGURED", "no ws path");
+    const open = lazyWSChannelFactory(load, () => {
+      throw refused;
+    });
+
+    expect(() => open("chat", "room", undefined, {})).toThrow(refused);
+    expect(load).not.toHaveBeenCalled();
+  });
+});
+
+describe("a lazy factory's client, loaded on its first call", () => {
+  it("is loaded once for all it opens, and not at all by a factory never called", async () => {
+    const create = vi.fn<SSEFactory>(() => scripted().handle);
+    const load = vi.fn(async () => create);
+    const unused = vi.fn(async () => vi.fn<WSChannelFactory>());
+    const sse = lazySSEFactory(load);
+    lazyWSChannelFactory(unused);
+
+    sse("live", "ticks", undefined, {});
+    sse("live", "prices", undefined, {});
+    await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+
+    expect([load.mock.calls.length, unused.mock.calls.length]).toEqual([1, 0]);
+  });
+});

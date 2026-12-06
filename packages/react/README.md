@@ -62,7 +62,7 @@ Wraps `@tanstack/react-query` with Courier's type inference. Group names, method
   <tr>
     <td valign="top">
       <h4>Live data</h4>
-      <code>useSubscription</code> follows a stream, <code>useChannel</code> joins a WebSocket channel, <code>useComputedQuery</code> merges a stream into a query.
+      <code>useSubscription</code> follows a stream, <code>useChannel</code> joins a WebSocket channel, <code>useComputedQuery</code> merges a stream into a query: from <code>@noverax/courier-react/realtime</code>, so a page without them carries none of their code.
     </td>
     <td valign="top">
       <h4>Server Components</h4>
@@ -270,13 +270,17 @@ No module of the package is marked `"use client"`, so a React Server Component c
 
 ## Streams & Channels
 
+The hooks of streams and channels come from an entry of their own, `@noverax/courier-react/realtime`, and take a group of a query caller first. The caller and its query and mutation hooks carry none of their code, so a page that opens no stream carries none of it. Handed anything but a group, a hook throws `ConfigurationError("GROUP_INVALID")` as the component renders.
+
 ### `useSubscription`
 
 Follows a stream endpoint for as long as the component is mounted:
 
 ```tsx
+import { useChannel, useComputedQuery, useSubscription } from "@noverax/courier-react/realtime"
+
 function Ticker({ symbol }: { symbol: string }) {
-  const { data, events, status, error } = q.prices.useSubscription("ticks", {
+  const { data, events, status, error } = useSubscription(q.prices, "ticks", {
     variables: { symbol },
   })
   //      ^? Tick | undefined
@@ -295,9 +299,9 @@ A change of method or variables opens another stream, and `data`, `events`, `err
 Fetches a query and merges a stream of the same group into its cached data. Events that arrive before the query's first answer are merged into it, in order:
 
 ```tsx
-const { data: orders } = q.orders.useComputedQuery("list", {
+const { data: orders } = useComputedQuery(q.orders, "list", {
   subscriptionMethod: "changes",
-  mapper: (orders, event) => [...(orders ?? []), event.data],
+  mapper: (orders, { data: order }) => [...(orders ?? []).filter(({ id }) => id !== order.id), order],
   onStreamError: (error) => console.warn("Live updates stopped:", error.message),
 })
 ```
@@ -310,7 +314,7 @@ Joins a channel, with the last message the server sent on it and `send` to answe
 
 ```tsx
 function Room({ room }: { room: string }) {
-  const { lastMessage, status, send } = q.chat.useChannel("room", { variables: { room } })
+  const { lastMessage, status, send } = useChannel(q.chat, "room", { variables: { room } })
 
   return <button onClick={() => send({ text: "hello" })}>Say hello</button>
 }
@@ -322,7 +326,7 @@ A proxy caller opens channels at `proxyPath.ws`, which has no default.
 
 ### `useConnectionStatus`
 
-The hooks above report their own `status`. For a stream or channel opened with a plain caller, `useConnectionStatus(source)` returns `{ status, isConnected, isReconnecting }`; `null` reads as `disconnected`.
+The hooks above report their own `status`. For a stream or channel opened with a plain caller, `useConnectionStatus(source)`, from the same entry, returns `{ status, isConnected, isReconnecting }`; `null` reads as `disconnected`.
 
 <br />
 

@@ -20,6 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocket, WebSocketServer } from "ws";
 import { createProxyQueryCaller } from "../src/create-proxy-query-caller";
 import { createQueryCaller } from "../src/create-query-caller";
+import { useChannel } from "../src/realtime";
 import { liveApi } from "./helpers/live-api";
 
 const PAGE_ORIGIN = "http://localhost:3000";
@@ -71,7 +72,7 @@ describe("the ws option of a React caller", () => {
       ws: { auth: () => ({ token: "proxy-token" }) },
     });
 
-    const { result } = renderHook(() => q.live.useChannel("room", { variables: { room: "r1" } }), {
+    const { result } = renderHook(() => useChannel(q.live, "room", { variables: { room: "r1" } }), {
       wrapper,
     });
 
@@ -100,7 +101,7 @@ describe("the ws option of a React caller", () => {
     });
     const q = createQueryCaller(remote, { ws: { auth: { token: "direct-token" } } });
 
-    const { result } = renderHook(() => q.live.useChannel("room", { variables: { room: "r1" } }), {
+    const { result } = renderHook(() => useChannel(q.live, "room", { variables: { room: "r1" } }), {
       wrapper,
     });
 

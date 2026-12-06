@@ -22,7 +22,7 @@ import { useLatest } from "./use-latest";
  * it clears the error. Its handlers are those the component last rendered,
  * read as it speaks: a new one applies without opening it again.
  *
- * @param open - Opens it: the group's stream or channel factory
+ * @param open - Opens it: the caller's stream or channel factory, with no options of the call's own
  * @param group - API group name
  * @param method - Endpoint method name
  * @param options - The hook's options: `variables` and `enabled` name what it opens
@@ -41,7 +41,12 @@ export function useLive<
   TError extends Error,
   TOptions extends LiveOptions<TError>,
 >(
-  open: (group: string, method: string, variables?: unknown) => TLive,
+  open: (
+    group: string,
+    method: string,
+    variables: unknown,
+    options: Record<string, unknown>,
+  ) => TLive,
   group: string,
   method: string,
   options: TOptions | undefined,
@@ -108,7 +113,7 @@ export function useLive<
       if (!holds) return;
       let opened: TLive;
       try {
-        opened = open(group, method, variables);
+        opened = open(group, method, variables, {});
       } catch (error) {
         waiting.current = null;
         fail(failure(error));

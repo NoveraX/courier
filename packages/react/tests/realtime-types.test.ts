@@ -7,6 +7,7 @@ import { describe, expect, expectTypeOf, it } from "vitest";
 
 import { createQueryCaller } from "../src/create-query-caller";
 import { optimisticOptions } from "../src/optimistic";
+import { useChannel, useSubscription } from "../src/realtime";
 
 const { endpoint, stream, channel } = courier();
 
@@ -34,10 +35,10 @@ describe("the realtime hooks", () => {
 
   it("take a window of events and answer from send whether the message was kept", () => {
     function useTyped(): void {
-      const { events } = q.users.useSubscription("changes", { maxEvents: 10 });
+      const { events } = useSubscription(q.users, "changes", { maxEvents: 10 });
       expectTypeOf(events[0]?.data).toEqualTypeOf<User | undefined>();
 
-      const { send } = q.users.useChannel("room");
+      const { send } = useChannel(q.users, "room");
       expectTypeOf(send({ text: "hello" })).toEqualTypeOf<boolean>();
     }
 

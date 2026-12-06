@@ -84,7 +84,7 @@ describe("useSubscription", () => {
     });
 
     await waitFor(() => {
-      expect(subscribeFn).toHaveBeenCalledWith("notifications", "feed", variables);
+      expect(subscribeFn).toHaveBeenCalledWith("notifications", "feed", variables, {});
     });
   });
 
@@ -221,7 +221,7 @@ describe("useSubscription", () => {
       expect(subscribeFn).toHaveBeenCalledTimes(2);
     });
 
-    expect(subscribeFn).toHaveBeenLastCalledWith("notifications", "feed", { userId: 2 });
+    expect(subscribeFn).toHaveBeenLastCalledWith("notifications", "feed", { userId: 2 }, {});
   });
 
   it("handles stream errors", async () => {

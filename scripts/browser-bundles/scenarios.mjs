@@ -1,7 +1,8 @@
 /**
  * What a page takes from Courier, as the documentation shows it: the
  * shared definitions, a direct caller, a proxy caller with the routes
- * Studio writes, and React Query hooks with either.
+ * Studio writes, and React Query hooks with either, with and without the
+ * realtime hooks of `@noverax/courier-react/realtime`.
  *
  * Each bundler has a budget, minified and gzipped, in KiB: what the
  * scenario measured under it, plus 1 %, rounded up to a tenth of a KiB —
@@ -77,9 +78,9 @@ export const SCENARIOS = [
     name: "React Query hooks",
     code: `import { createProxyQueryCaller } from "@noverax/courier-react";\n${ROUTES}\nexport const q = createProxyQueryCaller(apiRoutes);`,
     budget: {
-      esbuild: [43.4, 16.5],
-      webpack: [40.9, 15.4],
-      vite: [41.1, 15.4],
+      esbuild: [35.7, 13.4],
+      webpack: [34.1, 12.9],
+      vite: [34.4, 12.9],
       "next-16": [43.3, 16.4],
       "next-15-turbopack": [50, 17.9],
       "next-16-webpack": [41.4, 15.8],
@@ -89,9 +90,33 @@ export const SCENARIOS = [
     name: "React Query hooks, direct",
     code: `${DEFINE}\nimport { createQueryCaller } from "@noverax/courier-react";\nexport const q = createQueryCaller(api);`,
     budget: {
-      esbuild: [83.7, 30.7],
-      webpack: [85.3, 30.3],
-      vite: [82.1, 29.6],
+      esbuild: [73.1, 26.8],
+      webpack: [74.7, 26.5],
+      vite: [72.1, 26],
+      "next-16": [83.5, 30.5],
+      "next-15-turbopack": [99, 33.8],
+      "next-16-webpack": [80.2, 29.2],
+    },
+  },
+  {
+    name: "React Query realtime hooks",
+    code: `import { createProxyQueryCaller } from "@noverax/courier-react";\nimport { useChannel, useComputedQuery, useSubscription } from "@noverax/courier-react/realtime";\n${ROUTES}\nconsole.log(createProxyQueryCaller(apiRoutes), useSubscription, useChannel, useComputedQuery);`,
+    budget: {
+      esbuild: [42.5, 16.2],
+      webpack: [40.9, 15.4],
+      vite: [39.8, 15],
+      "next-16": [43.3, 16.4],
+      "next-15-turbopack": [50, 17.9],
+      "next-16-webpack": [41.4, 15.8],
+    },
+  },
+  {
+    name: "React Query realtime hooks, direct",
+    code: `${DEFINE}\nimport { createQueryCaller } from "@noverax/courier-react";\nimport { useChannel, useComputedQuery, useSubscription } from "@noverax/courier-react/realtime";\nconsole.log(createQueryCaller(api), useSubscription, useChannel, useComputedQuery);`,
+    budget: {
+      esbuild: [80, 29.5],
+      webpack: [81.6, 29.1],
+      vite: [78.8, 28.5],
       "next-16": [83.5, 30.5],
       "next-15-turbopack": [99, 33.8],
       "next-16-webpack": [80.2, 29.2],

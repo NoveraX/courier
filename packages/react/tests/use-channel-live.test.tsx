@@ -10,6 +10,7 @@ import { createElement, type ReactNode, useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import { createProxyQueryCaller } from "../src/create-proxy-query-caller";
+import { useChannel } from "../src/realtime";
 import { type CourierServer, startCourierServer } from "./helpers/courier-server";
 import { liveApi } from "./helpers/live-api";
 
@@ -42,7 +43,7 @@ describe("useChannel over a real WebSocket", () => {
   it("forgets the last message of the previous room when its variables change", async () => {
     const q = makeCaller();
     const { result, rerender } = renderHook(
-      ({ room }) => q.live.useChannel("room", { variables: { room } }),
+      ({ room }) => useChannel(q.live, "room", { variables: { room } }),
       { wrapper, initialProps: { room: "r1" } },
     );
     await waitFor(() => expect(result.current.status).toBe("connected"));
@@ -61,7 +62,7 @@ describe("useChannel over a real WebSocket", () => {
     const q = makeCaller();
     const { result, rerender } = renderHook(
       ({ room }) => {
-        const channel = q.live.useChannel("room", { variables: { room } });
+        const channel = useChannel(q.live, "room", { variables: { room } });
         const { send } = channel;
         useEffect(() => {
           send({ text: `hello-${room}` });
@@ -89,7 +90,7 @@ describe("useChannel over a real WebSocket", () => {
     const onError = vi.fn();
 
     const { result } = renderHook(
-      () => q.live.useChannel("room", { variables: { room: "r1" }, onError }),
+      () => useChannel(q.live, "room", { variables: { room: "r1" }, onError }),
       { wrapper },
     );
 

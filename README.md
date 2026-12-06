@@ -1118,7 +1118,7 @@ mock("users", "getAll").resolves([]).once()          // the next call only
 | Package | | |
 | --- | --- | --- |
 | [`@noverax/courier`](./packages/core) | Definitions, callers, the proxy handler, middleware, validation, realtime, testing | [![npm](https://img.shields.io/npm/v/@noverax/courier?style=flat-square&label=&labelColor=08090a&color=1c63d6)](https://www.npmjs.com/package/@noverax/courier) |
-| [`@noverax/courier-react`](./packages/react) | `useQuery`, `useMutation`, `useSuspenseQuery`, `useInfiniteQuery`, `useSubscription`, `useComputedQuery`, `useChannel` | [![npm](https://img.shields.io/npm/v/@noverax/courier-react?style=flat-square&label=&labelColor=08090a&color=1c63d6)](https://www.npmjs.com/package/@noverax/courier-react) |
+| [`@noverax/courier-react`](./packages/react) | `useQuery`, `useMutation`, `useSuspenseQuery`, `useInfiniteQuery`; `useSubscription`, `useComputedQuery`, `useChannel` from `/realtime` | [![npm](https://img.shields.io/npm/v/@noverax/courier-react?style=flat-square&label=&labelColor=08090a&color=1c63d6)](https://www.npmjs.com/package/@noverax/courier-react) |
 | [`@noverax/courier-next`](./packages/next) | `apiRoute` handler, `createAction` for Server Actions, the session in Next.js | [![npm](https://img.shields.io/npm/v/@noverax/courier-next?style=flat-square&label=&labelColor=08090a&color=1c63d6)](https://www.npmjs.com/package/@noverax/courier-next) |
 
 **Server adapters**

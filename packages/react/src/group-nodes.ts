@@ -22,7 +22,7 @@ import type { UntypedGroupHooks } from "./untyped-group-hooks";
  * @returns The node of a top-level group, by its name
  * @example
  * ```ts
- * const nodeOf = groupNodes((group) => createGroupHooks("api", group, http, sse, ws), shape);
+ * const nodeOf = groupNodes((group) => createGroupHooks("api", group, http, streams), shape);
  * nodeOf("billing").invoices.useQuery("list");
  * ```
  */
@@ -58,8 +58,9 @@ export function groupNodes(
     const hooks = hooksOf(path);
     return new Proxy(hooks, {
       get(target, prop) {
-        if (typeof prop === "symbol") return undefined;
+        /* Its hooks, and the link its realtime hooks reach it by, are its own. */
         if (Object.hasOwn(target, prop)) return Reflect.get(target, prop);
+        if (typeof prop === "symbol") return undefined;
         return RUNTIME_HOOKS.has(prop) ? undefined : nodeAt(inside(path, prop), undefined);
       },
     });

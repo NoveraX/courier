@@ -57,9 +57,10 @@ Seven of them are easy to skip by accident and worth understanding:
   fails it, a suggestion included.
 - `npm run check:browser` builds what a page takes from Courier — the
   definitions, a direct caller, a proxy caller, React Query hooks with
-  either — as an app's bundler builds it for production, with esbuild,
-  webpack and Vite; Turbopack, which no script runs outside Next.js, is
-  measured in the frameworks matrix (below). It fails when a page reaches a
+  either, with and without the realtime hooks — as an app's bundler builds
+  it for production, with esbuild, webpack and Vite; Turbopack, which no
+  script runs outside Next.js, is measured in the frameworks matrix
+  (below). It fails when a page reaches a
   built-in module of Node, when what loads at start grows past its budget
   for a bundler, and when a module calls a browser API newer than the
   requirements name (Safari 15.4, Chrome 97, Firefox 104), or one a page

@@ -9,6 +9,7 @@ import { renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createProxyQueryCaller } from "../src/create-proxy-query-caller";
+import { useSubscription } from "../src/realtime";
 import { type CourierServer, startCourierServer } from "./helpers/courier-server";
 import { liveApi } from "./helpers/live-api";
 
@@ -37,7 +38,7 @@ describe("useSubscription over a real SSE stream", () => {
   it("starts from a clean state when its variables change", async () => {
     const q = makeCaller();
     let variables: { n: number; from?: number } = { n: 3 };
-    const { result, rerender } = renderHook(() => q.live.useSubscription("ticks", { variables }), {
+    const { result, rerender } = renderHook(() => useSubscription(q.live, "ticks", { variables }), {
       wrapper,
     });
     await waitFor(() => expect(result.current.events.map((e) => e.data.i)).toEqual([1, 2, 3]));
@@ -55,7 +56,7 @@ describe("useSubscription over a real SSE stream", () => {
     const q = makeCaller();
     let variables: { n: number; from?: number } = { n: 1 };
     const { result, rerender } = renderHook(
-      () => q.live.useSubscription("ticks", { variables, optimisticData: { i: 0 } }),
+      () => useSubscription(q.live, "ticks", { variables, optimisticData: { i: 0 } }),
       { wrapper },
     );
     await waitFor(() => expect(result.current.data).toEqual({ i: 1 }));
@@ -72,7 +73,7 @@ describe("useSubscription over a real SSE stream", () => {
     const seen: string[] = [];
     const { result } = renderHook(
       () => {
-        const sub = q.live.useSubscription("ticks", { variables: { n: 2 } });
+        const sub = useSubscription(q.live, "ticks", { variables: { n: 2 } });
         if (seen.at(-1) !== sub.status) seen.push(sub.status);
         return sub;
       },
@@ -91,7 +92,7 @@ describe("useSubscription over a real SSE stream", () => {
     const onError = vi.fn();
 
     const { result } = renderHook(
-      () => q.live.useSubscription("ticks", { variables: { n: 1 }, onError }),
+      () => useSubscription(q.live, "ticks", { variables: { n: 1 }, onError }),
       { wrapper },
     );
 

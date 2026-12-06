@@ -124,7 +124,7 @@ describe("useComputedQuery", () => {
 
     // subscribeFn should receive subscriptionVariables, not query variables
     await waitFor(() => {
-      expect(subscribeFn).toHaveBeenCalledWith("chat", "live", { roomId: "abc" });
+      expect(subscribeFn).toHaveBeenCalledWith("chat", "live", { roomId: "abc" }, {});
     });
   });
 });

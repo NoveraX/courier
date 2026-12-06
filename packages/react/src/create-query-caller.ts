@@ -4,14 +4,12 @@ import { getSourceName } from "@noverax/courier/define";
 import {
   createClientRoot,
   createDirectHTTPExecutor,
-  directStreamingFactories,
+  directStreamLoads,
   shapeOfSource,
 } from "@noverax/courier/internal-client";
 
 import { createGroupHooks } from "./group-hooks";
 import { groupNodes } from "./group-nodes";
-import type { ChannelFn } from "./hooks/use-channel";
-import type { SubscribeFn } from "./hooks/use-subscription";
 import type { QueryCallerClient } from "./types";
 
 /**
@@ -47,11 +45,9 @@ export type QueryCallerDefaults = CallerDefaults;
  * const { data } = q.users.useQuery("getById", { variables: { id: 1 } });
  * const mutation = q.users.useMutation("create");
  *
- * // SSE subscription:
- * const { data, status } = q.notifications.useSubscription("feed");
- *
- * // WS bidirectional channel:
- * const { send, lastMessage } = q.chat.useChannel("room", { variables: { roomId: "1" } });
+ * // A stream and a channel, through the hooks of `@noverax/courier-react/realtime`:
+ * const { data, status } = useSubscription(q.notifications, "feed");
+ * const { send, lastMessage } = useChannel(q.chat, "room", { variables: { roomId: "1" } });
  *
  * // SSR prefetch:
  * await q.users.prefetchQuery(queryClient, "getAll");
@@ -63,26 +59,20 @@ export function createQueryCaller<TApi extends DefinedApi>(
 ): QueryCallerClient<TApi> {
   const sourceName = getSourceName(api) ?? "_";
   const httpExecutor = createDirectHTTPExecutor(api, defaults);
-  /* Their client code is loaded on the first subscription or channel, so an
-     application that opens none does not carry it. */
-  const streaming = directStreamingFactories(api, {
+  /* How its streams and channels are loaded: the realtime hooks, imported
+     from `@noverax/courier-react/realtime`, open them in a component's
+     effect, never while a server renders, and load their client code with
+     the first one, what refuses a call and finds its session among it; a
+     page that opens none carries neither. */
+  const streams = directStreamLoads(api, {
     headers: defaults?.headers,
     ws: defaults?.ws,
     context: defaults?.context,
   });
 
-  const subscribeFn: SubscribeFn = (group, method, variables) =>
-    streaming.sse(group, method, variables, {});
-
-  const channelFn: ChannelFn = (group, method, variables) =>
-    streaming.wsChannel(group, method, variables, {});
-
   const shape = shapeOfSource(api);
   return createClientRoot(
     shape,
-    groupNodes(
-      (group) => createGroupHooks(sourceName, group, httpExecutor, subscribeFn, channelFn),
-      shape,
-    ),
+    groupNodes((group) => createGroupHooks(sourceName, group, httpExecutor, streams), shape),
   ) as QueryCallerClient<TApi>;
 }

@@ -1,4 +1,4 @@
-export const metadata = { title: "createQueryCaller", description: "Creates a direct-mode React Query client that connects straight to the backend, no proxy adapter required.", mode: "direct", updated: "2026-11-06" }
+export const metadata = { title: "createQueryCaller", description: "Creates a direct-mode React Query client that connects straight to the backend, no proxy adapter required.", mode: "direct", updated: "2026-12-06" }
 
 ## Import
 
@@ -108,7 +108,9 @@ const { data: pages, fetchNextPage } = q.posts.useInfiniteQuery("list", {
 ### SSE subscriptions
 
 ```tsx
-const { data, status, events } = q.notifications.useSubscription("feed", {
+import { useSubscription } from "@noverax/courier-react/realtime"
+
+const { data, status, events } = useSubscription(q.notifications, "feed", {
   variables: { userId: "user-1" },
 })
 ```
@@ -118,7 +120,9 @@ The SSE connection goes directly to `${api.options.baseURL}/${groupPrefix}/${pat
 ### WS channels
 
 ```tsx
-const { send, lastMessage, status } = q.chat.useChannel("room", {
+import { useChannel } from "@noverax/courier-react/realtime"
+
+const { send, lastMessage, status } = useChannel(q.chat, "room", {
   variables: { roomId: "general" },
 })
 

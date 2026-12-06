@@ -1,4 +1,6 @@
-export const metadata = { title: "Streams & Channels", description: "Follow a server-sent event stream, keep a query up to date from one, and send on a WebSocket channel from React components.", mode: "both", updated: "2026-12-05" }
+export const metadata = { title: "Streams & Channels", description: "Follow a server-sent event stream, keep a query up to date from one, and send on a WebSocket channel from React components.", mode: "both", updated: "2026-12-06" }
+
+The hooks of streams and channels come from an entry of their own, `@noverax/courier-react/realtime`. Each takes a group of a query caller, then the name of one of its endpoints: `useSubscription(q.prices, "ticks")`. The query caller and its query and mutation hooks carry none of their code, so a page that opens no stream carries none of it. Handed anything but a group of a query caller — the caller itself, say — a hook throws `ConfigurationError("GROUP_INVALID")` as the component renders.
 
 ## Following a stream
 
@@ -7,10 +9,12 @@ export const metadata = { title: "Streams & Channels", description: "Follow a se
 ```tsx title="components/ticker.tsx"
 "use client"
 
+import { useSubscription } from "@noverax/courier-react/realtime"
+
 import { q } from "@/lib/query"
 
 export function Ticker({ symbol }: { symbol: string }) {
-  const { data, status, error } = q.prices.useSubscription("ticks", { variables: { symbol } })
+  const { data, status, error } = useSubscription(q.prices, "ticks", { variables: { symbol } })
 
   if (error) return <p>Price feed unavailable: {error.message}</p>
   if (status === "connecting") return <p>Connecting…</p>
@@ -26,7 +30,7 @@ export function Ticker({ symbol }: { symbol: string }) {
 - `reconnect()` — reconnects at once rather than after the wait the stream is in, and opens again a stream its server ended or refused: the same stream, read as before. It clears `error`. A component calls it once its user signed in anew:
 
 ```tsx
-const { error, reconnect } = q.prices.useSubscription("ticks", { variables: { symbol } })
+const { error, reconnect } = useSubscription(q.prices, "ticks", { variables: { symbol } })
 
 async function signInAgain() {
   await session.refresh()
@@ -43,10 +47,12 @@ A change of method or variables opens another stream. `data`, `events`, `error` 
 ```tsx title="components/orders.tsx"
 "use client"
 
+import { useComputedQuery } from "@noverax/courier-react/realtime"
+
 import { q } from "@/lib/query"
 
 export function Orders() {
-  const { data: orders } = q.orders.useComputedQuery("list", {
+  const { data: orders } = useComputedQuery(q.orders, "list", {
     subscriptionMethod: "changes",
     mapper: (orders, { data: order }) => [...(orders ?? []).filter(({ id }) => id !== order.id), order],
     onStreamError: (error) => console.warn("Live updates stopped:", error.message),
@@ -69,10 +75,12 @@ A stream that fails, is refused or cannot be opened does not fail the query: the
 ```tsx title="components/room.tsx"
 "use client"
 
+import { useChannel } from "@noverax/courier-react/realtime"
+
 import { q } from "@/lib/query"
 
 export function Room({ room }: { room: string }) {
-  const { lastMessage, status, send } = q.chat.useChannel("room", { variables: { room } })
+  const { lastMessage, status, send } = useChannel(q.chat, "room", { variables: { room } })
 
   return (
     <div>
@@ -100,7 +108,7 @@ A proxy caller opens its channels at `proxyPath.ws`, which has no default: see [
 The hooks above report their own `status`. For a stream or channel opened with a plain caller, `useConnectionStatus` follows it:
 
 ```tsx
-import { useConnectionStatus } from "@noverax/courier-react"
+import { useConnectionStatus } from "@noverax/courier-react/realtime"
 
 const { status, isConnected, isReconnecting } = useConnectionStatus(feed)
 ```

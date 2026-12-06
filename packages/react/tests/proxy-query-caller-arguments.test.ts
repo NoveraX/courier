@@ -15,6 +15,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createProxyQueryCaller } from "../src/create-proxy-query-caller";
+import { useChannel, useSubscription } from "../src/realtime";
 import { liveApi } from "./helpers/live-api";
 
 const { endpoint } = courier();
@@ -26,8 +27,8 @@ describe("createProxyQueryCaller for an API with streams and channels", () => {
     });
     /* Hooks run inside a component only; the compiler is what is asked here. */
     function useHooks(): void {
-      q.live.useSubscription("ticks", { variables: { n: 3 } });
-      q.live.useChannel("room", { variables: { room: "lobby" } });
+      useSubscription(q.live, "ticks", { variables: { n: 3 } });
+      useChannel(q.live, "room", { variables: { room: "lobby" } });
     }
 
     expect(useHooks).toBeTypeOf("function");

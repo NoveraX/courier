@@ -3,6 +3,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { createQueryCaller } from "../src/create-query-caller";
+import { useChannel, useSubscription } from "../src/realtime";
 
 const UserSchema = z.object({ id: z.string() });
 const EventSchema = z.object({ n: z.number() });
@@ -45,8 +46,8 @@ describe("a hook offers only the endpoints it can serve", () => {
       });
       void q.users.prefetchQuery(queryClient, "getAll");
       q.users.useMutation("create");
-      q.users.useSubscription("feed");
-      q.users.useChannel("room");
+      useSubscription(q.users, "feed");
+      useChannel(q.users, "room");
     }
 
     expect(useTyped).toBeTypeOf("function");
@@ -63,9 +64,9 @@ describe("a hook offers only the endpoints it can serve", () => {
       // @ts-expect-error — room is a channel
       q.users.useSuspenseQuery("room");
       // @ts-expect-error — getAll is not a stream
-      q.users.useSubscription("getAll");
+      useSubscription(q.users, "getAll");
       // @ts-expect-error — feed is a stream, not a channel
-      q.users.useChannel("feed");
+      useChannel(q.users, "feed");
       // @ts-expect-error — create is a mutation
       void q.users.prefetchQuery(queryClient, "create");
     }

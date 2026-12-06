@@ -1,14 +1,9 @@
 import type { AnyDefinedApi } from "../define";
-import { assertTransportOptions } from "../http-client/assert-transport-options";
 import type { RequestContext } from "../http-client/types";
 import type { CallerWSOptions } from "../realtime/ws/ws-types";
 import { ownFields } from "../utils/own";
-import { serversCallInit } from "../utils/server-call-marks";
 import type { StreamingFactories } from "./compose-backend";
-import { assertDirectlyReachable } from "./direct/assert-reachable";
-import { channelAddress } from "./direct/channel-address";
-import { streamRequest } from "./direct/stream-request";
-import { startStreamSession, withStreamCall } from "./direct/stream-session";
+import { directStreamPrepares } from "./direct/stream-prepares";
 import { lazySSEFactory, lazyWSChannelFactory } from "./lazy-streams";
 
 /**
@@ -16,7 +11,9 @@ import { lazySSEFactory, lazyWSChannelFactory } from "./lazy-streams";
  * loaded on the first stream or channel, so an application that opens none
  * does not carry it; what refuses a call — an endpoint this process serves,
  * variables its path cannot be filled from, a transport of its own that
- * cannot send — still does so where it is made.
+ * cannot send — still does so where it is made, and the user's session is
+ * found for it there: on a server, the request being served is known only
+ * until the call first waits.
  *
  * @param source - The API the client calls
  * @param defaults - The headers every stream sends, how channels' sockets behave, and the
@@ -36,49 +33,21 @@ export function directStreamingFactories(
     context?: RequestContext | undefined;
   },
 ): Required<StreamingFactories> {
-  type Refusal = (group: string, method: string, variables: unknown, options: unknown) => void;
-  const streamRefused: Refusal = (group, method, variables, options) => {
-    assertDirectlyReachable(source, group, method);
-    streamRequest(source, options, group, method, variables);
-  };
-  const channelRefused: Refusal = (group, method, variables, options) => {
-    assertDirectlyReachable(source, group, method);
-    channelAddress(source, options, group, method, variables);
-  };
   const { headers, ws, context } = ownFields(defaults);
+  const { stream, channel } = directStreamPrepares(source, context);
   const sockets = { ws, headers };
-  const sse = lazySSEFactory(async () =>
-    (await import("./direct/sse")).createDirectSSEFactory(source, { headers }),
-  );
-  const wsChannel = lazyWSChannelFactory(async () =>
-    (await import("./direct/ws")).createDirectWSChannelFactory(source, sockets),
-  );
-  const wsPush = lazySSEFactory(async () =>
-    (await import("./direct/ws")).createDirectWSPushFactory(source, sockets),
-  );
-  /* The source's options read once as the call is made: refused by them first, then the user's
-     session found for them, before the client that opens it with them is loaded. */
-  const opening =
-    (check: Refusal) =>
-    (group: string, method: string, variables: unknown, options: Record<string, unknown>) => {
-      const read = source.options;
-      check(group, method, variables, read);
-      assertTransportOptions(options, "call");
-      return withStreamCall(
-        options,
-        read,
-        startStreamSession(source, read, group, method, context),
-        serversCallInit(context),
-      );
-    };
-  const streamOptions = opening(streamRefused);
-  const channelOptions = opening(channelRefused);
   return {
-    sse: (group, method, variables, options) =>
-      sse(group, method, variables, streamOptions(group, method, variables, options)),
-    wsChannel: (group, method, variables, options) =>
-      wsChannel(group, method, variables, channelOptions(group, method, variables, options)),
-    wsPush: (group, method, variables, options) =>
-      wsPush(group, method, variables, channelOptions(group, method, variables, options)),
+    sse: lazySSEFactory(
+      async () => (await import("./direct/sse")).createDirectSSEFactory(source, { headers }),
+      stream,
+    ),
+    wsChannel: lazyWSChannelFactory(
+      async () => (await import("./direct/ws")).createDirectWSChannelFactory(source, sockets),
+      channel,
+    ),
+    wsPush: lazySSEFactory(
+      async () => (await import("./direct/ws")).createDirectWSPushFactory(source, sockets),
+      channel,
+    ),
   };
 }

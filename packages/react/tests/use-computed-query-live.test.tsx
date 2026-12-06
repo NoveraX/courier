@@ -9,6 +9,7 @@ import { renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createQueryCaller } from "../src/create-query-caller";
+import { useComputedQuery } from "../src/realtime";
 import { sendJson, startTestServer, type TestServer } from "./helpers/test-server";
 
 const { endpoint, stream } = courier();
@@ -92,7 +93,7 @@ describe("useComputedQuery against a real list and stream", () => {
     const seen: string[] = [];
     const { result } = renderHook(
       () => {
-        const query = q.users.useComputedQuery("list", {
+        const query = useComputedQuery(q.users, "list", {
           subscriptionMethod: "changes",
           mapper: (current, event) => [...(current ?? []), event.data],
         });
@@ -127,7 +128,7 @@ describe("useComputedQuery against a real list and stream", () => {
     const seen: string[] = [];
     const { result } = renderHook(
       () => {
-        const query = q.users.useComputedQuery("list", {
+        const query = useComputedQuery(q.users, "list", {
           subscriptionMethod: "changes",
           mapper: (current, event) => [...(current ?? []), event.data],
         });

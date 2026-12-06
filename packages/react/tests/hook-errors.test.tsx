@@ -21,6 +21,7 @@ import { afterEach, beforeEach, describe, expect, expectTypeOf, it } from "vites
 import { z } from "zod";
 import { createQueryCaller } from "../src/create-query-caller";
 import { optimisticOptions } from "../src/optimistic";
+import { useComputedQuery } from "../src/realtime";
 import { sendJson, startTestServer, type TestServer } from "./helpers/test-server";
 
 const { endpoint, stream } = courier();
@@ -91,7 +92,7 @@ describe("a query's error", () => {
         }).error,
       ).toEqualTypeOf<Error | null>();
       expectTypeOf(
-        q.users.useComputedQuery("missing", {
+        useComputedQuery(q.users, "missing", {
           subscriptionMethod: "feed",
           mapper: (current) => current ?? { id: 0 },
         }),

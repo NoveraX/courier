@@ -84,7 +84,7 @@ describe("createQueryCaller (direct mode)", () => {
     expect(typeof (q as any).users).toBe("object");
   });
 
-  it("group exposes all hooks", () => {
+  it("group exposes its query and mutation hooks, and leaves streams to the realtime entry", () => {
     const q = createQueryCaller(api);
     const users = (q as any).users;
     expect(typeof users.useQuery).toBe("function");
@@ -92,8 +92,9 @@ describe("createQueryCaller (direct mode)", () => {
     expect(typeof users.useInfiniteQuery).toBe("function");
     expect(typeof users.useMutation).toBe("function");
     expect(typeof users.prefetchQuery).toBe("function");
-    expect(typeof users.useSubscription).toBe("function");
-    expect(typeof users.useChannel).toBe("function");
+    expect(users.useSubscription).toBeUndefined();
+    expect(users.useChannel).toBeUndefined();
+    expect(users.useComputedQuery).toBeUndefined();
   });
 
   it("supports destructuring from group", () => {

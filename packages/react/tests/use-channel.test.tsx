@@ -86,7 +86,7 @@ describe("useChannel", () => {
     renderHook(() => useChannel(channelFn, "chat", "room", { variables }), { wrapper });
 
     await waitFor(() => {
-      expect(channelFn).toHaveBeenCalledWith("chat", "room", variables);
+      expect(channelFn).toHaveBeenCalledWith("chat", "room", variables, {});
     });
   });
 
@@ -288,7 +288,7 @@ describe("useChannel", () => {
       expect(channelFn).toHaveBeenCalledTimes(2);
     });
 
-    expect(channelFn).toHaveBeenLastCalledWith("chat", "room", { room: "random" });
+    expect(channelFn).toHaveBeenLastCalledWith("chat", "room", { room: "random" }, {});
   });
 
   it("connects only once under React StrictMode (mount → cleanup → mount)", async () => {

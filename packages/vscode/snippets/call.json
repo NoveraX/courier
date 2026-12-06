@@ -17,16 +17,16 @@
   },
   "Courier subscription": {
     "prefix": "courier-subscription",
-    "description": "Follow a stream for as long as the component is mounted",
+    "description": "Follow a stream for as long as the component is mounted: useSubscription, from @noverax/courier-react/realtime",
     "body": [
-      "const { data, status, error } = ${1:q}.${2:prices}.useSubscription(\"${3:ticks}\", { variables: { ${4:symbol} } })"
+      "const { data, status, error } = useSubscription(${1:q}.${2:prices}, \"${3:ticks}\", { variables: { ${4:symbol} } })"
     ]
   },
   "Courier channel": {
     "prefix": "courier-channel",
-    "description": "Join a channel: its last message, and send to send one back",
+    "description": "Join a channel, its last message and send to send one back: useChannel, from @noverax/courier-react/realtime",
     "body": [
-      "const { lastMessage, status, send } = ${1:q}.${2:chat}.useChannel(\"${3:room}\", { variables: { ${4:room} } })"
+      "const { lastMessage, status, send } = useChannel(${1:q}.${2:chat}, \"${3:room}\", { variables: { ${4:room} } })"
     ]
   },
   "Courier call": {

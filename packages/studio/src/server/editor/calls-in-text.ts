@@ -29,21 +29,28 @@ const HOOKS: ReadonlySet<string> = new Set([
   "useSuspenseQuery",
   "useInfiniteQuery",
   "useMutation",
+  "prefetchQuery",
+  "queryKey",
+]);
+
+/* The realtime hooks take the group first and name the endpoint second:
+   `useSubscription(q.prices, "ticks")`, or `realtime.useSubscription(…)`
+   through a namespace import. */
+const GROUP_HOOKS: ReadonlySet<string> = new Set([
   "useSubscription",
   "useComputedQuery",
   "useChannel",
-  "prefetchQuery",
-  "queryKey",
 ]);
 
 const CALLER_FACTORY = /^create\w*Caller$/;
 
 /**
  * The calls in a file that may reach an endpoint: each member chain called —
- * `api.users.list()` — and each query hook that names an endpoint —
- * `q.users.useQuery("list")` — with where the endpoint's name is written
- * and, when the call is made on a caller the file creates, that caller's
- * source. A file that does not parse has none.
+ * `api.users.list()` — each query hook that names an endpoint —
+ * `q.users.useQuery("list")` — and each realtime hook handed a group and an
+ * endpoint's name — `useSubscription(q.prices, "ticks")` — with where the
+ * endpoint's name is written and, when the call is made on a caller the
+ * file creates, that caller's source. A file that does not parse has none.
  *
  * @param fileName - The file's name, which says how to read it
  * @param text - Its text
@@ -96,6 +103,7 @@ function callerCreated(node: VariableDeclarator): { name: string; source?: strin
 }
 
 function foundCall(node: CallExpression): FoundCall | undefined {
+  if (GROUP_HOOKS.has(calleeName(node))) return groupHookCall(node);
   const chain = chainOf(node.callee);
   if (!chain) return undefined;
   const last = chain.names.length - 1;
@@ -109,4 +117,21 @@ function foundCall(node: CallExpression): FoundCall | undefined {
   }
   const [start, end] = chain.spans[last] ?? [node.start, node.end];
   return { names: [...lead, ...chain.names], start, end, root: chain.root };
+}
+
+/* The name a call is made by: `useChannel` for `useChannel(…)` and for `realtime.useChannel(…)`. */
+function calleeName(node: CallExpression): string {
+  if (node.callee.type === "Identifier") return node.callee.name;
+  const chain = chainOf(node.callee);
+  return chain?.names[chain.names.length - 1] ?? "";
+}
+
+/* `useSubscription(q.live.prices, "ticks")`: the group's chain, then the endpoint it names. */
+function groupHookCall(node: CallExpression): FoundCall | undefined {
+  const [group, method] = node.arguments;
+  const chain = group === undefined || group.type === "SpreadElement" ? undefined : chainOf(group);
+  const name = literalString(method);
+  if (!chain || name === undefined || method === undefined) return undefined;
+  const names = [chain.root ?? "", ...chain.names, name];
+  return { names, start: method.start, end: method.end, root: chain.root };
 }

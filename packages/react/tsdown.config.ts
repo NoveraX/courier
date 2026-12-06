@@ -4,6 +4,7 @@ import { sharedBuild } from "../../tsdown.shared.ts";
 
 const entry = {
   index: "src/index.ts",
+  "realtime/index": "src/realtime/index.ts",
 };
 
 export default defineConfig([

@@ -55,7 +55,11 @@ export const ENTRY_POINTS: readonly EntryPoint[] = [
   },
   {
     module: "@noverax/courier-react",
-    note: "createQueryCaller, createProxyQueryCaller, createQueryKeys, useConnectionStatus",
+    note: "createQueryCaller, createProxyQueryCaller, createQueryKeys",
+  },
+  {
+    module: "@noverax/courier-react/realtime",
+    note: "useSubscription, useComputedQuery, useChannel, useConnectionStatus — handed a group of a query caller",
   },
   { module: "@noverax/courier-next", note: "apiRoute(), sseRoute(), createAction()" },
   {

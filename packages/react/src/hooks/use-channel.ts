@@ -10,7 +10,7 @@ import type { WSChannel } from "@noverax/courier/realtime";
    a client-only hook such as useState among its imports. */
 import * as React from "react";
 
-import type { ChannelError, ChannelResult, CourierChannelOptions } from "../types";
+import type { ChannelError, ChannelResult, CourierChannelOptions } from "../types-realtime";
 import type { LiveState, LiveTell } from "./live-types";
 import { useLive } from "./use-live";
 
@@ -22,11 +22,12 @@ const MAX_PENDING = 100;
 /** A group hook's options, as `useChannel` takes them untyped. */
 export type UseChannelOptions<TReceive> = CourierChannelOptions<TReceive, unknown>;
 
-/** Internal factory type — creates WSChannel from group+method+variables */
+/** Opens a group's channel, as its caller's WS channel factory does */
 export type ChannelFn = (
   group: string,
   method: string,
-  variables?: unknown,
+  variables: unknown,
+  options: Record<string, unknown>,
 ) => WSChannel<unknown, unknown>;
 
 /** What one channel has delivered. */
@@ -103,8 +104,13 @@ function readChannel<TReceive>(
     tell.options()?.onData?.(message as TReceive);
   });
   /* The channel's own error event: a message the server refused, a handler
-     that failed, or the channel ending with a reason. */
-  tell.listen("error", tell.fail);
+     that failed, or the channel ending with a reason. A refusal of its
+     client as it opens — the ConfigurationError of a proxy without
+     `proxyPath.ws`, say — is told as a ConnectionError it caused, and is the
+     channel's error as it is. */
+  tell.listen("error", (error) =>
+    tell.fail(isConfigurationError(error.cause) ? error.cause : error),
+  );
   for (const message of tell.waited) channel.send(message);
   return undefined;
 }

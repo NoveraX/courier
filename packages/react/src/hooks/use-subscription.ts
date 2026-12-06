@@ -1,6 +1,6 @@
 import type { SSEEvent, Subscription } from "@noverax/courier/realtime";
 
-import type { CourierSubscriptionOptions, SubscriptionResult } from "../types";
+import type { CourierSubscriptionOptions, SubscriptionResult } from "../types-realtime";
 import type { LiveState, LiveTell } from "./live-types";
 import { readStream, toError } from "./read-stream";
 import { useLive } from "./use-live";
@@ -11,11 +11,12 @@ export type UseSubscriptionOptions<TData> = CourierSubscriptionOptions<TData, un
 /** How many of a stream's latest events are kept when nothing else is said. */
 const DEFAULT_MAX_EVENTS = 100;
 
-/** Internal factory type — creates a Subscription from group+method+variables */
+/** Opens a group's stream, as its caller's SSE factory does */
 export type SubscribeFn = (
   group: string,
   method: string,
-  variables?: unknown,
+  variables: unknown,
+  options: Record<string, unknown>,
 ) => Subscription<unknown>;
 
 /** What one stream has delivered. */

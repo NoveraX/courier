@@ -17,6 +17,7 @@ import { renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQueryCaller } from "../src/create-query-caller";
+import { useChannel, useSubscription } from "../src/realtime";
 import { liveApi } from "./helpers/live-api";
 
 let queryClient: QueryClient;
@@ -57,7 +58,7 @@ describe("a direct React caller on an endpoint this process serves", () => {
     const onError = vi.fn();
 
     const { result } = renderHook(
-      () => q.live.useSubscription("ticks", { variables: { n: 1 }, onError }),
+      () => useSubscription(q.live, "ticks", { variables: { n: 1 }, onError }),
       { wrapper },
     );
 
@@ -71,7 +72,7 @@ describe("a direct React caller on an endpoint this process serves", () => {
   it("reports a channel through useChannel's error, and dials nothing", async () => {
     const q = createQueryCaller(liveApi);
 
-    const { result } = renderHook(() => q.live.useChannel("room", { variables: { room: "r1" } }), {
+    const { result } = renderHook(() => useChannel(q.live, "room", { variables: { room: "r1" } }), {
       wrapper,
     });
 

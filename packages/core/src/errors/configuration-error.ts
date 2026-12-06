@@ -172,6 +172,12 @@ export type ConfigurationErrorCode =
    * API — `undefined` for a source the routes do not hold, say.
    */
   | "ROUTES_INVALID"
+  /**
+   * A realtime hook of `@noverax/courier-react/realtime` was handed something
+   * other than a group of a query caller — the caller itself, say, or
+   * `undefined` for a group the caller does not hold.
+   */
+  | "GROUP_INVALID"
   /** An endpoint declared as a stream or a channel was called by a client with no transport for it. */
   | "STREAM_TRANSPORT_NOT_CONFIGURED"
   /**

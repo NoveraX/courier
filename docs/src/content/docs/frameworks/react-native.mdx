@@ -1,4 +1,4 @@
-export const metadata = { title: "React Native & Expo", description: "Courier in a React Native app: an absolute address, React Query hooks, streams through expo/fetch, channels, uploads from the device, cancellation and the last answer kept on the device, on Hermes.", mode: "direct", updated: "2026-12-05" }
+export const metadata = { title: "React Native & Expo", description: "Courier in a React Native app: an absolute address, React Query hooks, streams through expo/fetch, channels, uploads from the device, cancellation and the last answer kept on the device, on Hermes.", mode: "direct", updated: "2026-12-06" }
 
 A React Native app calls its API as a page does in direct mode: the typed client, the React Query hooks, server-sent events, WebSocket channels, uploads with their progress, and cancellation. Each is checked on Hermes, in an Expo SDK 58 app, by the example in [`examples/expo`](https://github.com/NoveraX/courier/tree/master/examples/expo).
 
@@ -154,12 +154,13 @@ Such a call takes `expo/fetch` and never goes through XMLHttpRequest, so its upl
 A channel needs nothing more: React Native has WebSocket. Its socket sends the API's own address as its `Origin`, which a Courier server admits as its own, with no entry in `allowedOrigins` — behind a proxy, once the proxy passes on the scheme and host the app used, as [Behind a Reverse Proxy](/docs/deployment/overview#behind-a-reverse-proxy) shows. Where no WebSocket gets through, the channel goes on over HTTP to the socket's path, as a page's does — on a stream under `expo/fetch`, on polls under React Native's own `fetch` — see [When no WebSocket gets through](/docs/advanced/realtime-connections#when-no-websocket-gets-through). When the app is back in the foreground, or its network is back, `resumeRealtime` from `@noverax/courier/realtime` has its channels and streams act on it as a page's act on being shown again — see [Back online, back in the foreground](#back-online-back-in-the-foreground).
 
 ```tsx title="src/live.tsx"
+import { useChannel, useSubscription } from "@noverax/courier-react/realtime"
 import { Button, Text } from "react-native"
 import { q } from "./client"
 
 export function Live() {
-  const ticks = q.live.useSubscription("ticks")
-  const chat = q.live.useChannel("chat")
+  const ticks = useSubscription(q.live, "ticks")
+  const chat = useChannel(q.live, "chat")
   return (
     <>
       <Text>tick {ticks.data?.n}</Text>

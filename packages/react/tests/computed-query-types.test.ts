@@ -2,6 +2,7 @@ import { courier, defineApi, defineGroup } from "@noverax/courier/define";
 import { describe, expect, expectTypeOf, it } from "vitest";
 
 import { createQueryCaller } from "../src/create-query-caller";
+import { useComputedQuery } from "../src/realtime";
 
 const { endpoint, stream } = courier();
 
@@ -32,7 +33,7 @@ describe("useComputedQuery options", () => {
 
   it("types each event as the named stream sends it", () => {
     function useTyped(): void {
-      q.users.useComputedQuery("list", {
+      useComputedQuery(q.users, "list", {
         subscriptionMethod: "changes",
         mapper: (current, event) => {
           expectTypeOf(event.data).toEqualTypeOf<Change>();
@@ -46,12 +47,12 @@ describe("useComputedQuery options", () => {
 
   it("refuses a name that is not one of the group's streams", () => {
     function useRefused(): void {
-      q.users.useComputedQuery("list", {
+      useComputedQuery(q.users, "list", {
         // @ts-expect-error — no such stream
         subscriptionMethod: "definitely-not-a-stream",
         mapper: (current) => current ?? [],
       });
-      q.users.useComputedQuery("list", {
+      useComputedQuery(q.users, "list", {
         // @ts-expect-error — list is a query, not a stream
         subscriptionMethod: "list",
         mapper: (current) => current ?? [],
@@ -71,7 +72,7 @@ describe("useComputedQuery stream callbacks", () => {
 
   it("hear the stream's failure as an Error and its status as a ConnectionStatus", () => {
     function useTyped(): void {
-      q.users.useComputedQuery("list", {
+      useComputedQuery(q.users, "list", {
         subscriptionMethod: "changes",
         mapper: (current) => current ?? [],
         onStreamError: (error) => expectTypeOf(error).toEqualTypeOf<Error>(),

@@ -1,7 +1,8 @@
 /**
  * What a bundle of the query callers loads before any stream or channel is
  * opened: the SSE and WebSocket clients load when a stream first opens, not
- * with an application's first page, whether or not it ever opens one.
+ * with an application's first page, whether or not it ever opens one; and a
+ * page that imports no realtime hook carries none of their code.
  */
 import { resolve } from "node:path";
 import { build, type Metafile } from "esbuild";
@@ -12,6 +13,8 @@ const SRC = resolve(import.meta.dirname, "../src");
    with, and the reason a socket is dropped when its server does not admit it in time. */
 const SSE_CLIENT = '"Last-Event-ID"';
 const WS_CLIENT = '"Admission timed out"';
+/* Code only the realtime hooks run: their refusal of what is not a group. */
+const REALTIME_HOOKS = "A realtime hook takes a group";
 
 /* The chunks a page loads with the entry: it and what it imports statically. */
 function loadedWith(entry: string, outputs: Metafile["outputs"]): Set<string> {
@@ -28,10 +31,10 @@ function loadedWith(entry: string, outputs: Metafile["outputs"]): Set<string> {
   return loaded;
 }
 
-async function bundleOf(caller: string): Promise<{ atOnce: string; all: string }> {
+async function bundleOf(contents: string): Promise<{ atOnce: string; all: string }> {
   const { outputFiles, metafile } = await build({
     stdin: {
-      contents: `export { ${caller} } from "./index.ts";`,
+      contents,
       resolveDir: SRC,
       loader: "ts",
     },
@@ -69,9 +72,25 @@ describe("a bundle of a query caller", () => {
   it.each(["createProxyQueryCaller", "createQueryCaller"])(
     "loads the stream and channel clients of %s only when one opens",
     async (caller) => {
-      const { atOnce, all } = await bundleOf(caller);
+      const { atOnce, all } = await bundleOf(`export { ${caller} } from "./index.ts";`);
 
       expect(atOnce).not.toBe("");
+      expect([atOnce.includes(SSE_CLIENT), atOnce.includes(WS_CLIENT)]).toEqual([false, false]);
+      expect([all.includes(SSE_CLIENT), all.includes(WS_CLIENT)]).toEqual([true, true]);
+      expect(all.includes(REALTIME_HOOKS)).toBe(false);
+    },
+    30_000,
+  );
+
+  it.each(["createProxyQueryCaller", "createQueryCaller"])(
+    "beside the realtime hooks, loads the clients of %s only when one opens",
+    async (caller) => {
+      const { atOnce, all } = await bundleOf(
+        `export { ${caller} } from "./index.ts";
+         export { useChannel, useComputedQuery, useSubscription } from "./realtime/index.ts";`,
+      );
+
+      expect(atOnce.includes(REALTIME_HOOKS)).toBe(true);
       expect([atOnce.includes(SSE_CLIENT), atOnce.includes(WS_CLIENT)]).toEqual([false, false]);
       expect([all.includes(SSE_CLIENT), all.includes(WS_CLIENT)]).toEqual([true, true]);
     },

@@ -3,25 +3,10 @@
  *
  * Defines `QueryGroupClient` (the dot-notation hook surface exposed per
  * API group) and `QueryCallerClient` (the top-level client keyed by group
- * name), and re-exports all option/result types from sibling modules.
+ * name), and re-exports the option types of its hooks from sibling modules.
  */
 
-import type {
-  AnyEndpoint,
-  DefinedApi,
-  GroupsAt,
-  InferResponse,
-  InferSend,
-  InferVariables,
-} from "@noverax/courier/define";
-
-/** What an endpoint answers, or never when the value is not one. */
-type Res<T> = T extends AnyEndpoint ? InferResponse<T> : never;
-/** What an endpoint is called with, or never when the value is not one. */
-type Vars<T> = T extends AnyEndpoint ? InferVariables<T> : never;
-/** What may be sent on an endpoint holding an open channel. */
-type Sent<T> = T extends AnyEndpoint ? InferSend<T> : never;
-
+import type { AnyEndpoint, DefinedApi, GroupsAt } from "@noverax/courier/define";
 import type {
   InfiniteData,
   QueryClient,
@@ -31,21 +16,15 @@ import type {
   UseSuspenseQueryResult,
 } from "@tanstack/react-query";
 
-import type { MethodsOfKind, MutationVariables, NoArguments } from "./types-helpers";
+import type { GroupNodeOf } from "./group-type";
+import type { MethodsOfKind, MutationVariables, NoArguments, Res, Vars } from "./types-helpers";
 import type {
-  CourierComputedQueryOptions,
   CourierInfiniteQueryOptions,
   CourierMutationOptions,
   CourierPrefetchOptions,
   CourierQueryOptions,
   CourierSuspenseQueryOptions,
 } from "./types-options";
-import type {
-  ChannelResult,
-  CourierChannelOptions,
-  CourierSubscriptionOptions,
-  SubscriptionResult,
-} from "./types-realtime";
 
 export type {
   GroupMethodKeys,
@@ -54,20 +33,12 @@ export type {
   WithVariables,
 } from "./types-helpers";
 export type {
-  CourierComputedQueryOptions,
   CourierInfiniteQueryOptions,
   CourierMutationOptions,
   CourierPrefetchOptions,
   CourierQueryOptions,
   CourierSuspenseQueryOptions,
 } from "./types-options";
-export type {
-  ChannelError,
-  ChannelResult,
-  CourierChannelOptions,
-  CourierSubscriptionOptions,
-  SubscriptionResult,
-} from "./types-realtime";
 
 /**
  * Hooks and utilities exposed per API group.
@@ -80,8 +51,12 @@ export type {
  * cancelled with through the caller's own signal, or what a `select` threw.
  * `isHTTPError`, `isNetworkError`, `isTimeoutError`, `isValidationError` and
  * `isConfigurationError` from `@noverax/courier` narrow it.
+ *
+ * Its streams and channels are opened by the hooks of
+ * `@noverax/courier-react/realtime`, which take the group:
+ * `useSubscription(q.prices, "ticks")`.
  */
-export type QueryGroupClient<TGroup> = {
+export type QueryGroupClient<TGroup> = GroupNodeOf<TGroup> & {
   useQuery: <TMethod extends MethodsOfKind<TGroup, "query">, TData = Res<TGroup[TMethod]>>(
     method: TMethod,
     ...args: TGroup[TMethod] extends AnyEndpoint
@@ -156,60 +131,6 @@ export type QueryGroupClient<TGroup> = {
           : [options: CourierPrefetchOptions<Vars<TGroup[TMethod]>>]
       : never
   ) => Promise<void>;
-
-  useSubscription: <TMethod extends MethodsOfKind<TGroup, "stream">>(
-    method: TMethod,
-    ...args: TGroup[TMethod] extends AnyEndpoint
-      ? [Vars<TGroup[TMethod]>] extends [undefined | NoArguments]
-        ? [options?: CourierSubscriptionOptions<Res<TGroup[TMethod]>, Vars<TGroup[TMethod]>>]
-        : {} extends Vars<TGroup[TMethod]>
-          ? [options?: CourierSubscriptionOptions<Res<TGroup[TMethod]>, Vars<TGroup[TMethod]>>]
-          : [options: CourierSubscriptionOptions<Res<TGroup[TMethod]>, Vars<TGroup[TMethod]>>]
-      : never
-  ) => TGroup[TMethod] extends AnyEndpoint ? SubscriptionResult<Res<TGroup[TMethod]>> : never;
-
-  useComputedQuery: <
-    TMethod extends MethodsOfKind<TGroup, "query">,
-    TStream extends MethodsOfKind<TGroup, "stream">,
-  >(
-    method: TMethod,
-    options: TGroup[TMethod] extends AnyEndpoint
-      ? CourierComputedQueryOptions<
-          Res<TGroup[TMethod]>,
-          Res<TGroup[TStream]>,
-          Vars<TGroup[TMethod]>,
-          TStream
-        >
-      : never,
-  ) => TGroup[TMethod] extends AnyEndpoint ? UseQueryResult<Res<TGroup[TMethod]>, Error> : never;
-
-  useChannel: <TMethod extends MethodsOfKind<TGroup, "channel">>(
-    method: TMethod,
-    ...args: TGroup[TMethod] extends AnyEndpoint
-      ? [Vars<TGroup[TMethod]>] extends [undefined | NoArguments]
-        ? [
-            options?: CourierChannelOptions<
-              TGroup[TMethod] extends AnyEndpoint ? Res<TGroup[TMethod]> : unknown,
-              Vars<TGroup[TMethod]>
-            >,
-          ]
-        : {} extends Vars<TGroup[TMethod]>
-          ? [
-              options?: CourierChannelOptions<
-                TGroup[TMethod] extends AnyEndpoint ? Res<TGroup[TMethod]> : unknown,
-                Vars<TGroup[TMethod]>
-              >,
-            ]
-          : [
-              options: CourierChannelOptions<
-                TGroup[TMethod] extends AnyEndpoint ? Res<TGroup[TMethod]> : unknown,
-                Vars<TGroup[TMethod]>
-              >,
-            ]
-      : never
-  ) => TGroup[TMethod] extends AnyEndpoint
-    ? ChannelResult<Sent<TGroup[TMethod]>, Res<TGroup[TMethod]>>
-    : never;
 };
 
 /**

@@ -1,4 +1,4 @@
-import { isAbortError } from "@noverax/courier/client";
+import { isAbortError } from "@noverax/courier/internal-client";
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 
 /**

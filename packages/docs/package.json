@@ -58,7 +58,7 @@
     "@noverax/courier": "^0.12.0"
   },
   "devDependencies": {
-    "@modelcontextprotocol/client": "^2.3.1",
+    "@modelcontextprotocol/client": "^2.5.0",
     "@modelcontextprotocol/sdk": "^1.32.1",
     "@noverax/courier": "*"
   }
